@@ -1,60 +1,12 @@
 package skeleupdate
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/pablobernardo/skeleupdate/internal/github"
 	"golang.org/x/mod/semver"
 )
-
-// Config describes the repository, installed version, and expected release asset.
-type Config struct {
-	Owner          string
-	Repository     string
-	CurrentVersion string
-	AssetName      func(tag string) string
-}
-
-// Status describes the installed version relative to the latest stable release.
-// The zero value is reserved for an invalid or uninitialized result.
-type Status uint8
-
-const (
-	UpToDate Status = iota + 1
-	UpdateAvailable
-	Ahead
-)
-
-// Result reports the version comparison and, for an upgrade, its asset name.
-type Result struct {
-	CurrentVersion string
-	LatestVersion  string
-	Status         Status
-	AssetName      string
-}
-
-// Selection errors report an invalid installed version or an unusable release or asset.
-var (
-	ErrInvalidVersion   = errors.New("skeleupdate: invalid version")
-	ErrNoStableRelease  = errors.New("skeleupdate: no stable release")
-	ErrAmbiguousRelease = errors.New("skeleupdate: ambiguous latest stable release")
-	ErrAssetNotFound    = errors.New("skeleupdate: compatible uploaded asset not found")
-	ErrAmbiguousAsset   = errors.New("skeleupdate: ambiguous compatible uploaded asset")
-)
-
-type release struct {
-	ID         int64   `json:"id"`
-	Tag        string  `json:"tag_name"`
-	Draft      bool    `json:"draft"`
-	Prerelease bool    `json:"prerelease"`
-	Assets     []asset `json:"assets"`
-}
-
-type asset struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-}
 
 func validateVersion(version string) error {
 	if fullVersion(version) == "" {
@@ -79,8 +31,8 @@ func fullVersion(version string) string {
 	return version
 }
 
-func selectRelease(cfg Config, releases []release) (Result, error) {
-	var latest release
+func selectRelease(cfg Config, releases []github.Release) (Result, error) {
+	var latest github.Release
 	var latestVersion string
 	var ambiguous bool
 	for _, candidate := range releases {

@@ -1,4 +1,4 @@
-package skeleupdate
+package github
 
 import (
 	"context"
@@ -17,15 +17,26 @@ const (
 	githubMaxBody  = 2 << 20
 )
 
-// ErrRateLimited indicates that GitHub refused the request because of a rate limit.
-var ErrRateLimited = errors.New("github releases: rate limited")
+type Release struct {
+	ID         int64   `json:"id"`
+	Tag        string  `json:"tag_name"`
+	Draft      bool    `json:"draft"`
+	Prerelease bool    `json:"prerelease"`
+	Assets     []Asset `json:"assets"`
+}
 
-func fetchReleases(ctx context.Context, client *http.Client, baseURL, owner, repo string) ([]release, error) {
+type Asset struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+}
+
+// FetchReleases reads the caller's rate-limit sentinel only when handling a limited response.
+func FetchReleases(ctx context.Context, client *http.Client, baseURL, owner, repo string, rateLimited *error) ([]Release, error) {
 	endpoint := strings.TrimRight(baseURL, "/") + "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/releases"
-	var releases []release
+	var releases []Release
 	for page := 1; page <= githubMaxPages; page++ {
 		// Use the original endpoint for every request; never follow Link URLs.
-		items, next, err := fetchReleasePage(ctx, client, fmt.Sprintf("%s?per_page=%d&page=%d", endpoint, githubPageSize, page))
+		items, next, err := fetchReleasePage(ctx, client, fmt.Sprintf("%s?per_page=%d&page=%d", endpoint, githubPageSize, page), rateLimited)
 		if err != nil {
 			return nil, err
 		}
@@ -41,7 +52,7 @@ func fetchReleases(ctx context.Context, client *http.Client, baseURL, owner, rep
 	return nil, errors.New("github releases: pagination limit exceeded")
 }
 
-func fetchReleasePage(ctx context.Context, client *http.Client, endpoint string) ([]release, bool, error) {
+func fetchReleasePage(ctx context.Context, client *http.Client, endpoint string, rateLimited *error) ([]Release, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, false, fmt.Errorf("github releases: invalid request: %w", err)
@@ -55,14 +66,14 @@ func fetchReleasePage(ctx context.Context, client *http.Client, endpoint string)
 
 	switch resp.StatusCode {
 	case http.StatusTooManyRequests:
-		return nil, false, fmt.Errorf("%w (HTTP %d)", ErrRateLimited, resp.StatusCode)
+		return nil, false, fmt.Errorf("%w (HTTP %d)", *rateLimited, resp.StatusCode)
 	case http.StatusForbidden:
 		limited := resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "" || secondaryRateLimit(resp.Body)
 		if err := ctx.Err(); err != nil {
 			return nil, false, err
 		}
 		if limited {
-			return nil, false, fmt.Errorf("%w (HTTP %d)", ErrRateLimited, resp.StatusCode)
+			return nil, false, fmt.Errorf("%w (HTTP %d)", *rateLimited, resp.StatusCode)
 		}
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -97,7 +108,7 @@ func secondaryRateLimit(body io.Reader) bool {
 		strings.Contains(strings.ToLower(problem.Message), "secondary rate limit")
 }
 
-func decodeReleasePage(body []byte) ([]release, error) {
+func decodeReleasePage(body []byte) ([]Release, error) {
 	// Pointer fields and a non-nil assets slice distinguish required data from
 	// missing or null values without rejecting legitimate false or empty arrays.
 	var items []struct {
@@ -105,13 +116,13 @@ func decodeReleasePage(body []byte) ([]release, error) {
 		Tag        *string `json:"tag_name"`
 		Draft      *bool   `json:"draft"`
 		Prerelease *bool   `json:"prerelease"`
-		Assets     []asset `json:"assets"`
+		Assets     []Asset `json:"assets"`
 	}
 	invalidResponse := errors.New("github releases: invalid response")
 	if err := json.Unmarshal(body, &items); err != nil || items == nil || len(items) > githubPageSize {
 		return nil, invalidResponse
 	}
-	result := make([]release, 0, len(items))
+	result := make([]Release, 0, len(items))
 	for _, item := range items {
 		if item.ID == nil || *item.ID <= 0 || item.Tag == nil || *item.Tag == "" || item.Draft == nil || item.Prerelease == nil || item.Assets == nil {
 			return nil, invalidResponse
@@ -121,7 +132,7 @@ func decodeReleasePage(body []byte) ([]release, error) {
 				return nil, invalidResponse
 			}
 		}
-		result = append(result, release{ID: *item.ID, Tag: *item.Tag, Draft: *item.Draft, Prerelease: *item.Prerelease, Assets: item.Assets})
+		result = append(result, Release{ID: *item.ID, Tag: *item.Tag, Draft: *item.Draft, Prerelease: *item.Prerelease, Assets: item.Assets})
 	}
 	return result, nil
 }

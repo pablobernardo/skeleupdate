@@ -4,14 +4,12 @@ package skeleupdate
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
-)
 
-// ErrInvalidConfig identifies invalid repository coordinates or a missing asset selector.
-var ErrInvalidConfig = errors.New("skeleupdate: invalid configuration")
+	"github.com/pablobernardo/skeleupdate/internal/github"
+)
 
 // Check compares an installed version with the highest stable public release.
 // The GitHub lookup has a ten-second total deadline, shortened by ctx.
@@ -33,7 +31,7 @@ func check(ctx context.Context, cfg Config, baseURL string) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	releases, err := fetchReleases(ctx, client, baseURL, cfg.Owner, cfg.Repository)
+	releases, err := github.FetchReleases(ctx, client, baseURL, cfg.Owner, cfg.Repository, &ErrRateLimited)
 	if err != nil {
 		return Result{}, err
 	}
