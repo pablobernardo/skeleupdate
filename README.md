@@ -1,7 +1,7 @@
 # SkeleUpdate
 
 [![Go CI](https://github.com/pablobernardo/skeleupdate/actions/workflows/ci.yml/badge.svg)](https://github.com/pablobernardo/skeleupdate/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/pablobernardo/skeleupdate)](https://github.com/pablobernardo/skeleupdate/releases/tag/v0.1.0)
+[![Release](https://img.shields.io/github/v/release/pablobernardo/skeleupdate)](https://github.com/pablobernardo/skeleupdate/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Go Reference](https://pkg.go.dev/badge/github.com/pablobernardo/skeleupdate.svg)](https://pkg.go.dev/github.com/pablobernardo/skeleupdate)
 
