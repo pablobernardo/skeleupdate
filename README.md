@@ -59,3 +59,11 @@ Populate the module cache with `go mod download` before working offline.
 Tests use local HTTP servers. Live release checks are separate from CI.
 
 MIT licensed. Versions are independent of consumer releases.
+
+## Built with Gentle AI
+
+SkeleUpdate is being built with [Gentle AI](https://github.com/Gentleman-Programming/gentle-ai#built-with-gentle-ai).
+
+<a href="https://github.com/Gentleman-Programming/gentle-ai">
+  <img width="220" src="https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/main/docs/assets/brand/built-with-gentle-ai.png" alt="Built with Gentle-AI" />
+</a>
