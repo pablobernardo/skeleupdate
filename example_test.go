@@ -1,0 +1,36 @@
+package skeleupdate_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/pablobernardo/skeleupdate"
+)
+
+func ExampleCheck() {
+	result, err := skeleupdate.Check(context.Background(), skeleupdate.Config{
+		Owner:          "pablobernardo",
+		Repository:     "skelefoo",
+		CurrentVersion: "v0.1.0",
+		AssetName: func(tag string) string {
+			return "skelefoo_" + tag + "_darwin_arm64.tar.gz"
+		},
+	})
+	if errors.Is(err, skeleupdate.ErrRateLimited) {
+		fmt.Println("GitHub rate limit reached; check again later")
+		return
+	}
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	switch result.Status {
+	case skeleupdate.UpdateAvailable:
+		fmt.Println("Update available:", result.LatestVersion, result.AssetName)
+	case skeleupdate.UpToDate:
+		fmt.Println("Up to date:", result.CurrentVersion)
+	case skeleupdate.Ahead:
+		fmt.Println("Installed version is ahead of", result.LatestVersion)
+	}
+}
