@@ -23,4 +23,6 @@
   data and remains independent of HTTP and JSON.
 - All 72 test results matched the baseline. An external consumer reproduced
   the same statuses and errors, including rate limits via `errors.Is`.
-- SkeleFoo detected the macOS ARM64 archive for v0.2.0 from v0.1.0.
+- A separate consumer resolved the published module without a workspace or
+  local replacement. It detected SkeleFoo's v0.2.0 macOS ARM64 archive from
+  v0.1.0. This was not a permanent integration into SkeleFoo.
