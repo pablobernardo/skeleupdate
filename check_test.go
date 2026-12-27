@@ -9,6 +9,39 @@ import (
 	"testing"
 )
 
+type rateLimitTransport struct{}
+
+func (rateLimitTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	ErrRateLimited = errors.New("replacement during request")
+	return &http.Response{StatusCode: http.StatusTooManyRequests, Body: http.NoBody}, nil
+}
+
+func TestCheckRateLimitDuringRequest(t *testing.T) {
+	transport, original := http.DefaultTransport, ErrRateLimited
+	t.Cleanup(func() { http.DefaultTransport, ErrRateLimited = transport, original })
+	http.DefaultTransport = rateLimitTransport{}
+	cfg := Config{Owner: "example", Repository: "demo", CurrentVersion: "1.0.0", AssetName: func(string) string { return "demo" }}
+	got, err := Check(t.Context(), cfg)
+	if got != (Result{}) || !errors.Is(err, ErrRateLimited) || err.Error() != "replacement during request (HTTP 429)" {
+		t.Fatalf("rate limit: %+v %v", got, err)
+	}
+}
+
+func TestCheckRateLimitErrorIdentity(t *testing.T) {
+	original := ErrRateLimited
+	t.Cleanup(func() { ErrRateLimited = original })
+	ErrRateLimited = errors.New("consumer rate limit")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	cfg := Config{Owner: "example", Repository: "demo", CurrentVersion: "1.0.0", AssetName: func(string) string { return "demo" }}
+	got, err := check(t.Context(), cfg, srv.URL)
+	if got != (Result{}) || !errors.Is(err, ErrRateLimited) || err.Error() != "consumer rate limit (HTTP 429)" {
+		t.Fatalf("rate limit: %+v %v", got, err)
+	}
+}
+
 func TestCheckRejectsRedirect(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/elsewhere" {

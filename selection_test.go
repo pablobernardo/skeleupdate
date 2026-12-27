@@ -3,6 +3,8 @@ package skeleupdate
 import (
 	"errors"
 	"testing"
+
+	"github.com/pablobernardo/skeleupdate/internal/github"
 )
 
 func TestValidateVersion(t *testing.T) {
@@ -32,24 +34,24 @@ func TestValidateVersion(t *testing.T) {
 
 func TestSelectRelease(t *testing.T) {
 	const wanted = "skelefoo.tar.gz"
-	releases := []release{
-		{ID: 1, Tag: "v1.9.9", Assets: []asset{{Name: wanted, State: "uploaded"}}},
-		{ID: 2, Tag: "1.10.0+build", Assets: []asset{{Name: "other.tar.gz", State: "uploaded"}, {Name: wanted, State: "new"}, {Name: wanted, State: "uploaded"}}},
+	releases := []github.Release{
+		{ID: 1, Tag: "v1.9.9", Assets: []github.Asset{{Name: wanted, State: "uploaded"}}},
+		{ID: 2, Tag: "1.10.0+build", Assets: []github.Asset{{Name: "other.tar.gz", State: "uploaded"}, {Name: wanted, State: "new"}, {Name: wanted, State: "uploaded"}}},
 		{ID: 3, Tag: "v3.0.0", Draft: true},
 		{ID: 4, Tag: "v4.0.0", Prerelease: true},
 		{ID: 5, Tag: "v5.0.0-rc.1"},
 		{ID: 6, Tag: "v6.0"},
 		{ID: 7, Tag: "not-a-version"},
 	}
-	ties := []release{
-		{ID: 8, Tag: "v2.0.0+linux", Assets: []asset{{Name: wanted, State: "uploaded"}}},
-		{ID: 9, Tag: "2.0.0+mac", Assets: []asset{{Name: wanted, State: "uploaded"}}},
+	ties := []github.Release{
+		{ID: 8, Tag: "v2.0.0+linux", Assets: []github.Asset{{Name: wanted, State: "uploaded"}}},
+		{ID: 9, Tag: "2.0.0+mac", Assets: []github.Asset{{Name: wanted, State: "uploaded"}}},
 	}
-	reversedTies := []release{ties[1], ties[0]}
+	reversedTies := []github.Release{ties[1], ties[0]}
 	tests := []struct {
 		name     string
 		current  string
-		releases []release
+		releases []github.Release
 		want     Result
 		wantErr  error
 		wantTag  string
@@ -92,22 +94,22 @@ func TestSelectRelease(t *testing.T) {
 			want: Result{CurrentVersion: "v3.0.0", LatestVersion: "2.0.0+mac", Status: Ahead},
 		},
 		{
-			name: "same release repeated", current: "v1.0.0", releases: []release{ties[0], ties[0]},
+			name: "same release repeated", current: "v1.0.0", releases: []github.Release{ties[0], ties[0]},
 			want: Result{CurrentVersion: "v1.0.0", LatestVersion: "v2.0.0+linux", Status: UpdateAvailable, AssetName: wanted}, wantTag: "v2.0.0+linux",
 		},
 		{
 			name: "lower tie does not block higher upgrade", current: "v1.0.0",
-			releases: []release{ties[0], ties[1], {ID: 10, Tag: "v3.0.0", Assets: ties[0].Assets}},
+			releases: []github.Release{ties[0], ties[1], {ID: 10, Tag: "v3.0.0", Assets: ties[0].Assets}},
 			want:     Result{CurrentVersion: "v1.0.0", LatestVersion: "v3.0.0", Status: UpdateAvailable, AssetName: wanted}, wantTag: "v3.0.0",
 		},
 		{
 			name: "missing compatible asset does not fall back", current: "v1.0.0",
-			releases: []release{releases[0], {ID: 2, Tag: "v2.0.0", Assets: []asset{{Name: "Skelefoo.tar.gz", State: "uploaded"}, {Name: wanted, State: "new"}}}},
+			releases: []github.Release{releases[0], {ID: 2, Tag: "v2.0.0", Assets: []github.Asset{{Name: "Skelefoo.tar.gz", State: "uploaded"}, {Name: wanted, State: "new"}}}},
 			wantErr:  ErrAssetNotFound, wantTag: "v2.0.0",
 		},
 		{
 			name: "ambiguous asset", current: "v1.0.0",
-			releases: []release{{ID: 1, Tag: "v2.0.0", Assets: []asset{{Name: wanted, State: "uploaded"}, {Name: wanted, State: "uploaded"}}}},
+			releases: []github.Release{{ID: 1, Tag: "v2.0.0", Assets: []github.Asset{{Name: wanted, State: "uploaded"}, {Name: wanted, State: "uploaded"}}}},
 			wantErr:  ErrAmbiguousAsset, wantTag: "v2.0.0",
 		},
 	}

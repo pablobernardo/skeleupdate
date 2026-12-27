@@ -1,4 +1,4 @@
-package skeleupdate
+package github
 
 import (
 	"context"
@@ -16,6 +16,8 @@ import (
 	"time"
 )
 
+var errRateLimited = errors.New("github releases: rate limited")
+
 const validReleaseJSON = `{"id":1,"tag_name":"v1.2.3","draft":false,"prerelease":true,"assets":[{"name":"archive","state":"uploaded"}]}`
 
 func TestFetchReleasesShortPageWithNext(t *testing.T) {
@@ -28,7 +30,7 @@ func TestFetchReleasesShortPageWithNext(t *testing.T) {
 		writeReleases(t, w, 2, 1)
 	}))
 	defer srv.Close()
-	got, err := fetchReleases(t.Context(), srv.Client(), srv.URL, "example", "project")
+	got, err := FetchReleases(t.Context(), srv.Client(), srv.URL, "example", "project", &errRateLimited)
 	assertFetchResult(t, got, err, 2, "")
 }
 
@@ -55,13 +57,13 @@ func TestFetchReleasesPagination(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	got, err := fetchReleases(context.Background(), srv.Client(), srv.URL, "example", "project")
+	got, err := FetchReleases(context.Background(), srv.Client(), srv.URL, "example", "project", &errRateLimited)
 	if err != nil || len(got) != 101 || requests.Load() != 2 {
 		t.Fatalf("got %d releases, %v, %d requests; want 101 releases, no error, and 2 requests", len(got), err, requests.Load())
 	}
 	for i, item := range got {
 		id := int64(i + 1)
-		want := release{ID: id, Tag: "v1.2.3", Draft: id%2 == 0, Prerelease: id%2 != 0, Assets: []asset{{Name: "archive", State: "uploaded"}}}
+		want := Release{ID: id, Tag: "v1.2.3", Draft: id%2 == 0, Prerelease: id%2 != 0, Assets: []Asset{{Name: "archive", State: "uploaded"}}}
 		if !reflect.DeepEqual(item, want) {
 			t.Fatalf("release %d = %#v; want %#v", i, item, want)
 		}
@@ -106,7 +108,7 @@ func TestFetchReleasesPageLimits(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			got, err := fetchReleases(context.Background(), srv.Client(), srv.URL, "example", "project")
+			got, err := FetchReleases(context.Background(), srv.Client(), srv.URL, "example", "project", &errRateLimited)
 			assertFetchResult(t, got, err, tc.wantCount, tc.wantErr)
 			if requests.Load() != 5 {
 				t.Errorf("requests = %d; want 5", requests.Load())
@@ -150,7 +152,7 @@ func TestFetchReleasesResponseValidation(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			got, err := fetchReleases(context.Background(), srv.Client(), srv.URL, "example", "project")
+			got, err := FetchReleases(context.Background(), srv.Client(), srv.URL, "example", "project", &errRateLimited)
 			assertFetchResult(t, got, err, tc.wantCount, tc.wantErr)
 		})
 	}
@@ -163,9 +165,9 @@ func TestSecondaryRateLimitWithoutRetryHeader(t *testing.T) {
 		fmt.Fprint(w, `{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}`)
 	}))
 	defer srv.Close()
-	got, err := fetchReleases(t.Context(), srv.Client(), srv.URL, "example", "project")
+	got, err := FetchReleases(t.Context(), srv.Client(), srv.URL, "example", "project", &errRateLimited)
 	assertFetchResult(t, got, err, 0, "github releases: rate limited (HTTP 403)")
-	if !errors.Is(err, ErrRateLimited) {
+	if !errors.Is(err, errRateLimited) {
 		t.Errorf("expected ErrRateLimited, got %v", err)
 	}
 }
@@ -195,10 +197,10 @@ func TestFetchReleasesHTTPError(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			got, err := fetchReleases(context.Background(), srv.Client(), srv.URL, "example", "project")
+			got, err := FetchReleases(context.Background(), srv.Client(), srv.URL, "example", "project", &errRateLimited)
 			assertFetchResult(t, got, err, 0, tc.wantErr)
-			if errors.Is(err, ErrRateLimited) != tc.rateLimited || requests.Load() != 1 {
-				t.Errorf("rate limited = %v, requests = %d; want %v, 1", errors.Is(err, ErrRateLimited), requests.Load(), tc.rateLimited)
+			if errors.Is(err, errRateLimited) != tc.rateLimited || requests.Load() != 1 {
+				t.Errorf("rate limited = %v, requests = %d; want %v, 1", errors.Is(err, errRateLimited), requests.Load(), tc.rateLimited)
 			}
 		})
 	}
@@ -210,7 +212,7 @@ func TestFetchReleasesErrorCauses(t *testing.T) {
 		defer srv.Close()
 		endpoint := strings.Replace(srv.URL, "http://", "https://", 1)
 
-		got, err := fetchReleases(context.Background(), srv.Client(), endpoint, "example", "project")
+		got, err := FetchReleases(context.Background(), srv.Client(), endpoint, "example", "project", &errRateLimited)
 		var transportErr *url.Error
 		if got != nil || !errors.As(err, &transportErr) || !errors.Is(err, http.ErrSchemeMismatch) {
 			t.Fatalf("got %v, %v; want nil, *url.Error wrapping http.ErrSchemeMismatch", got, err)
@@ -223,7 +225,7 @@ func TestFetchReleasesErrorCauses(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		got, err := fetchReleases(context.Background(), srv.Client(), srv.URL, "example", "project")
+		got, err := FetchReleases(context.Background(), srv.Client(), srv.URL, "example", "project", &errRateLimited)
 		if got != nil || !errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(err.Error(), "sensitive remote response") {
 			t.Fatalf("got %v, %v; want nil, io.ErrUnexpectedEOF without remote response content", got, err)
 		}
@@ -242,7 +244,7 @@ func TestFetchReleasesContext(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		got, err := fetchReleases(ctx, srv.Client(), srv.URL, "example", "project")
+		got, err := FetchReleases(ctx, srv.Client(), srv.URL, "example", "project", &errRateLimited)
 		if got != nil || !errors.Is(err, context.Canceled) {
 			t.Fatalf("got %v, %v; want nil, context.Canceled", got, err)
 		}
@@ -255,7 +257,7 @@ func TestFetchReleasesContext(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 
-		got, err := fetchReleases(ctx, srv.Client(), srv.URL, "example", "project")
+		got, err := FetchReleases(ctx, srv.Client(), srv.URL, "example", "project", &errRateLimited)
 		if got != nil || !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("got %v, %v; want nil, context.DeadlineExceeded", got, err)
 		}
@@ -273,17 +275,17 @@ func assertRequestCanceled(t *testing.T, r *http.Request) {
 
 func writeReleases(t *testing.T, w http.ResponseWriter, firstID int64, count int) {
 	t.Helper()
-	items := make([]release, count)
+	items := make([]Release, count)
 	for i := range items {
 		id := firstID + int64(i)
-		items[i] = release{ID: id, Tag: "v1.2.3", Draft: id%2 == 0, Prerelease: id%2 != 0, Assets: []asset{{Name: "archive", State: "uploaded"}}}
+		items[i] = Release{ID: id, Tag: "v1.2.3", Draft: id%2 == 0, Prerelease: id%2 != 0, Assets: []Asset{{Name: "archive", State: "uploaded"}}}
 	}
 	if err := json.NewEncoder(w).Encode(items); err != nil {
 		t.Errorf("write release page: %v", err)
 	}
 }
 
-func assertFetchResult(t *testing.T, got []release, err error, wantCount int, wantErr string) {
+func assertFetchResult(t *testing.T, got []Release, err error, wantCount int, wantErr string) {
 	t.Helper()
 	if wantErr == "" {
 		if err != nil || len(got) != wantCount {
