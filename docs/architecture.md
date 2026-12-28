@@ -184,7 +184,18 @@ I/O error during retirement can leave some or all obsolete evidence behind.
 A retirement error reports that activation was already confirmed and wraps
 the underlying cause. Callers must inspect the layout after errors. A
 subsequent confirmed no-op does not guess whether that evidence can be
-removed. Activation and recovery do not execute files or perform rollback.
+removed. Activation and recovery do not execute files.
+
+The private rollback entry point matches the exact confirmed and retained
+release tags under the same locks. A missing or stale confirmed pair returns
+`ErrRollbackUnavailable`. It reauthorizes both versions offline before writing
+a synced rollback intent, then replaces `current` and syncs Home before
+confirming the pair in reverse order. Rollback never retires either proof,
+stages a payload, downloads, executes, or changes user data. Install does not
+continue a rollback intent. Recover reauthorizes both versions and only
+cancels the intent if `current` is still at the source, or syncs and confirms
+the exchange if it already points at the destination. A contradictory layout
+or failed verification leaves the state untouched.
 
 On APFS, the crash tests stop and kill the test binary while it holds real
 installation locks. They check contention from the parent and then use
@@ -207,8 +218,7 @@ publication, after publication but before switching `current`, or after
 switching but before confirmation. A rollback intent is coherent with
 `current` on either registered side; both versions must be present. The
 older canonical format rejects such an intent rather than ignoring it.
-The locked transaction uses the same classification and record read but
-currently rejects rollback intent before reauthorizing any version.
+The locked transaction uses the same classification and record read.
 Only initial publication permits a missing launcher. If the launcher is
 absent and inspection cannot read or validate the record as initial
 publication, the occupied home is inconsistent. An exact launcher does not
@@ -218,9 +228,8 @@ reconcile these states.
 Schema 2 carries no key, hash, or evidence path. Inspect neither reads
 offline evidence nor authorizes action. The shared activation step requires
 reauthorization before using retained versions, even when the layout is
-structurally coherent. A future explicit rollback must verify
-the retained target under its applicable trusted policy. Authenticity
-alone is not freshness, and crash recovery is not explicit rollback.
+structurally coherent. Authenticity alone is not freshness, and crash
+recovery is not authorization to switch versions.
 
 ## UPDATE-003C architecture reassessment
 

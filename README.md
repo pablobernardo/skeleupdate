@@ -263,7 +263,7 @@ and a `pending` tag. Nonempty tags are full SemVer with an optional leading
 `v`, at most 255 bytes, and must be distinct ignoring case. Rollback intent
 instead adds `"rollback":true` after `previous` and requires both confirmed
 and previous tags and no `pending` field. Older readers reject the extra
-field. Install and Recover currently refuse records with rollback intent.
+field. Install refuses rollback intent; only Recover can reconcile it.
 
 Each present registered version needs a regular file with an execute bit at
 `Home/versions/<tag>/<executable>`. A named active or previous version must
@@ -329,10 +329,14 @@ Use `Recover(ctx, cfg)` to reconcile a pending transition without a network
 request or an external verification tool. It rechecks signed release evidence
 and compares installed bytes with the authenticated archive. It can finish
 authorized activation or cancel an update whose pending version was never
-published and whose active and retained previous versions still verify. A
-verified confirmed installation is unchanged. An absent installation is not
-enrolled by Recover. If evidence is insufficient or the layout contradicts
-the record, Recover refuses to change it.
+published and whose active and retained previous versions still verify. With
+rollback intent, Recover verifies both versions against the current trust
+policy. It cancels the intent if `current` still selects the confirmed
+version, or confirms the swapped pair if `current` already selects the
+retained version. It never switches `current` for a rollback and keeps both
+versions and their evidence. A verified confirmed installation is unchanged.
+An absent installation is not enrolled by Recover. If evidence is insufficient
+or the layout contradicts the record, Recover refuses to change it.
 
 Both operations can return an error after a visible change. Always call
 `Inspect` after an error before choosing what to do next; inspection describes
@@ -346,10 +350,10 @@ to force recovery.
 The active and previous versions retain their original compressed archives,
 signed manifests and signatures for offline verification (at most 32 MiB plus
 bounded signing material per version). A pending update can temporarily add a
-third copy of that evidence. After confirmation only the oldest version's
-verified evidence is eligible for retirement, not its payload. The library
-does not scan for or prune old payloads, unregistered entries, or leftover
-staging or evidence. Budget for those files and for download and staging
+third copy of that evidence. After an update is confirmed, only the oldest
+version's verified evidence is eligible for retirement, not its payload. The
+library does not scan for or prune old payloads, unregistered entries, or
+leftover staging or evidence. Budget for those files and for download and staging
 space. See the [compilable example](example_test.go) and [security
 policy](SECURITY.md#managed-installation-boundary).
 

@@ -1,6 +1,12 @@
 package skeleupdate
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrRollbackUnavailable indicates that no confirmed pair matches the requested rollback.
+var ErrRollbackUnavailable = errors.New("skeleupdate: rollback unavailable")
 
 // InstallConfig defines the consumer's installation layout and pinned release
 // policy. Supply the same policy for Install and Recover, including for any
@@ -33,10 +39,12 @@ func Install(ctx context.Context, cfg InstallConfig, tag string) error {
 }
 
 // Recover revalidates the installation with cfg and reconciles a recorded
-// pending transition. It does not enroll, download, execute or roll back. A
-// verified confirmed installation is a no-op. On error, use Inspect before
-// retrying; reconciliation may already be visible. See Install for platform
-// and filesystem requirements.
+// pending transition. It does not enroll, download, execute, or initiate a
+// rollback. It cancels rollback intent if current still selects the confirmed
+// version, or confirms the exchange if current already switched. A verified
+// confirmed installation is a no-op. On error, use Inspect before retrying;
+// reconciliation may already be visible. See Install for platform and
+// filesystem requirements.
 func Recover(ctx context.Context, cfg InstallConfig) error {
 	return recoverInstallation(ctx, cfg)
 }

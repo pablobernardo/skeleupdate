@@ -15,7 +15,7 @@ import (
 // and recovery. The caller holds the parent and Home locks throughout. Home's
 // descriptor may still be named for the private sibling used in enrollment.
 func (tx *lockedInstallation) activate(ctx context.Context, policy preparedVersionPolicy, recovering bool) (err error) {
-	record, status, err := tx.validate(ctx, policy)
+	record, status, err := tx.validateForActivation(ctx, policy, recovering)
 	if err != nil {
 		return err
 	}
@@ -25,6 +25,9 @@ func (tx *lockedInstallation) activate(ctx context.Context, policy preparedVersi
 	case RecoveryRequired:
 	default:
 		return errInstallationLayout
+	}
+	if record.Rollback {
+		return tx.recoverRollback(record)
 	}
 	if record.Active == "" {
 		if err := tx.activateInitialLauncher(recovering); err != nil {
@@ -100,8 +103,30 @@ func (tx *lockedInstallation) activateInitialLauncher(recovering bool) error {
 	return tx.launcherParent.Sync()
 }
 
+// recoverRollback never makes the switch: only a caller with an explicit
+// pair may do that. Recovery preserves whichever verified side is visible.
+func (tx *lockedInstallation) recoverRollback(record installationRecord) error {
+	current, err := os.Readlink(filepath.Join(tx.cfg.Home, "current"))
+	if err != nil {
+		return err
+	}
+	switch current {
+	case filepath.Join("versions", record.Active):
+		record.Rollback = false
+		return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record)
+	case filepath.Join("versions", record.Previous):
+		return tx.confirmActivation(record)
+	default:
+		return errInstallationLayout
+	}
+}
+
 func (tx *lockedInstallation) switchInstallationCurrent(record installationRecord) error {
-	target := filepath.Join("versions", record.Pending)
+	tag := record.Pending
+	if record.Rollback {
+		tag = record.Previous
+	}
+	target := filepath.Join("versions", tag)
 	current, err := os.Readlink(filepath.Join(tx.cfg.Home, "current"))
 	if err != nil {
 		return err
@@ -128,7 +153,11 @@ func (tx *lockedInstallation) confirmActivation(record installationRecord) error
 	if err := tx.home.Sync(); err != nil {
 		return err
 	}
-	record.Previous, record.Active, record.Pending = record.Active, record.Pending, ""
+	if record.Rollback {
+		record.Active, record.Previous, record.Rollback = record.Previous, record.Active, false
+	} else {
+		record.Previous, record.Active, record.Pending = record.Active, record.Pending, ""
+	}
 	return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record)
 }
 
