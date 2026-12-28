@@ -7,12 +7,25 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"golang.org/x/mod/semver"
+)
+
+// Classifications for the public download API. Transport errors are sanitized
+// separately; do not use remote response text to classify a failure.
+var (
+	ErrInvalidConfig          = errors.New("github assets: invalid repository coordinates, stable tag or asset name")
+	ErrReleaseNotFound        = errors.New("github assets: release not found")
+	ErrAssetNotFound          = errors.New("github assets: uploaded artifact not found")
+	ErrAmbiguousAsset         = errors.New("github assets: ambiguous uploaded artifact")
+	ErrChecksumAssetNotFound  = errors.New("github assets: uploaded SHA256SUMS not found")
+	ErrAmbiguousChecksumAsset = errors.New("github assets: ambiguous uploaded SHA256SUMS")
+	errMetadataTooLarge       = fmt.Errorf("github assets: metadata exceeds size limit: %w", ErrAssetTooLarge)
 )
 
 // AssetClient reads metadata and bytes without using a cookie jar or credentials.
@@ -46,10 +59,14 @@ func (c *AssetClient) Lookup(ctx context.Context, owner, repo, tag, name string)
 	version := "v" + strings.TrimPrefix(tag, "v")
 	core, _, _ := strings.Cut(version, "+")
 	if !semver.IsValid(version) || strings.Count(core, ".") != 2 || semver.Prerelease(version) != "" || name == "" || name == "SHA256SUMS" {
-		return result, errors.New("github assets: invalid tag or asset name")
+		return result, ErrInvalidConfig
 	}
 	resp, err := c.get(ctx, base+"/tags/"+url.PathEscape(tag), "application/vnd.github+json", 0)
 	if err != nil {
+		var status assetHTTPStatus
+		if errors.As(err, &status) && status == http.StatusNotFound {
+			err = errors.Join(ErrReleaseNotFound, err)
+		}
 		return result, err
 	}
 	defer func() {
@@ -60,14 +77,14 @@ func (c *AssetClient) Lookup(ctx context.Context, owner, repo, tag, name string)
 	}()
 
 	if resp.ContentLength > githubMaxBody {
-		return result, errors.New("github assets: metadata exceeds size limit")
+		return result, errMetadataTooLarge
 	}
 	data, err := io.ReadAll(io.LimitReader(assetBody{ctx, resp.Body}, githubMaxBody+1))
 	if err != nil {
 		return result, err
 	}
 	if len(data) > githubMaxBody {
-		return result, errors.New("github assets: metadata exceeds size limit")
+		return result, errMetadataTooLarge
 	}
 	if int64(len(data)) < resp.ContentLength {
 		return result, errAssetTruncated
@@ -79,7 +96,7 @@ func assetReleaseURL(owner, repo string) (string, error) {
 	const allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
 	for _, segment := range []string{owner, repo} {
 		if segment == "" || segment == "." || segment == ".." || strings.Trim(segment, allowed) != "" {
-			return "", errors.New("github assets: invalid repository coordinates")
+			return "", ErrInvalidConfig
 		}
 	}
 	return "https://api.github.com/repos/" + owner + "/" + repo + "/releases", nil
@@ -121,15 +138,21 @@ func matchReleaseAssets(data []byte, tag, name string) (ReleaseAssets, error) {
 			continue
 		}
 		if slot.ID != 0 {
-			return ReleaseAssets{}, errors.New("github assets: ambiguous uploaded asset")
+			if asset.Name == "SHA256SUMS" {
+				return ReleaseAssets{}, ErrAmbiguousChecksumAsset
+			}
+			return ReleaseAssets{}, ErrAmbiguousAsset
 		}
 		if asset.ID <= 0 || asset.Size == nil || *asset.Size < 0 {
 			return ReleaseAssets{}, invalid
 		}
 		*slot = ReleaseAsset{ID: asset.ID, Size: *asset.Size}
 	}
-	if result.Artifact.ID == 0 || result.Checksums.ID == 0 {
-		return ReleaseAssets{}, errors.New("github assets: uploaded artifact or SHA256SUMS not found")
+	if result.Artifact.ID == 0 {
+		return ReleaseAssets{}, ErrAssetNotFound
+	}
+	if result.Checksums.ID == 0 {
+		return ReleaseAssets{}, ErrChecksumAssetNotFound
 	}
 	if result.Artifact.ID == result.Checksums.ID {
 		return ReleaseAssets{}, invalid

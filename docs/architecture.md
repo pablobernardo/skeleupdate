@@ -1,9 +1,9 @@
-# How discovery works
+# Discovery and verified download
 
-SkeleUpdate answers two questions: how does the installed version compare
-with the highest stable tag, and, for an upgrade, is the requested asset
-listed? The consumer supplies the version and platform-specific naming rule.
-It owns scheduling, presentation and any action taken after discovery.
+`Check` compares the installed version with the highest stable tag and, for
+an upgrade, verifies the requested asset is listed. The unreleased `Download`
+API verifies bytes for a specific tag. The consumer owns scheduling,
+presentation, the decision to download and any use of the returned file.
 
 ## Package boundary
 
@@ -29,5 +29,21 @@ without a second release model or a provider interface.
 5. The caller receives a [typed result or an error](../README.md#interpret-the-result),
    never a recommendation based on a failed page.
 
-Treat release metadata as untrusted even after validation. See the
-[security boundary](../SECURITY.md).
+## From Download to a verified temporary file
+
+1. The adapter looks up the exact stable tag and matches unique uploaded
+   artifact and checksum assets. Metadata is bounded to 2 MiB with no
+   redirects.
+2. The adapter requests each asset by its ID. Asset bytes can redirect up to
+   three times, only to the HTTPS distribution host
+   `release-assets.githubusercontent.com`. It bounds and closes responses
+   and verifies the byte counts against metadata.
+3. The root package validates all checksum records before requesting
+   artifact bytes. It streams the artifact into an exclusively created,
+   private temporary file, hashing as it writes. File names from GitHub
+   never determine the local path.
+4. Only a matching digest and successful close transfer ownership to the
+   caller. Failure returns no artifact and attempts cleanup; a cleanup
+   failure is reported alongside the original error.
+
+Both calls leave release metadata untrusted. See the [security boundary](../SECURITY.md).

@@ -6,7 +6,8 @@
 | [UPDATE-001A](update-001a.md) | Package organization | Published in v0.1.0 |
 | [UPDATE-DOCS-001](update-docs-001.md) | Publication and adoption guidance | Completed |
 | [UPDATE-001B](../../example_test.go) | Compile ExampleCheck without running a live request | Completed |
+| [UPDATE-002](update-002.md) | Release asset transport and verified download | In progress |
 
 [PR #1](https://github.com/pablobernardo/skeleupdate/pull/1) integrated the package layout before the
 [v0.1.0 release](../../CHANGELOG.md). External module consumption passed.
-Permanent SkeleFoo integration remains [pending](../../docs/roadmap.md).
+[FOO-UPD-001](../../docs/roadmap.md#skelefoo-adoption) records SkeleFoo's adoption of published v0.1.0 and the limits of its build-size experiment.

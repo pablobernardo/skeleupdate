@@ -9,7 +9,13 @@ import (
 	"net/url"
 )
 
-var errAssetTruncated = fmt.Errorf("github assets: truncated response: %w", io.ErrUnexpectedEOF)
+// ErrAssetTooLarge classifies asset size violations before or during a copy.
+var ErrAssetTooLarge = errors.New("github assets: asset exceeds size limit")
+
+var (
+	errAssetTruncated    = fmt.Errorf("github assets: truncated response: %w", io.ErrUnexpectedEOF)
+	errAssetSizeMismatch = fmt.Errorf("github assets: asset size mismatch: %w", ErrAssetTooLarge)
+)
 
 // Copy requests the asset ID for this repository and copies its exact size to dst.
 // maxBytes is a hard ceiling, and dst may contain partial data on error. Use
@@ -23,7 +29,7 @@ func (c *AssetClient) Copy(ctx context.Context, owner, repo string, asset Releas
 		return 0, errors.New("github assets: invalid asset metadata")
 	}
 	if asset.Size > maxBytes {
-		return 0, errors.New("github assets: asset exceeds size limit")
+		return 0, ErrAssetTooLarge
 	}
 	resp, err := c.get(ctx, fmt.Sprintf("%s/assets/%d", base, asset.ID), "application/octet-stream", 3)
 	if err != nil {
@@ -31,12 +37,11 @@ func (c *AssetClient) Copy(ctx context.Context, owner, repo string, asset Releas
 	}
 	defer finishAssetResponse(ctx, resp, &err)
 
-	sizeMismatch := errors.New("github assets: asset size mismatch")
 	if resp.ContentLength >= 0 && resp.ContentLength < asset.Size {
 		return 0, errAssetTruncated
 	}
 	if resp.ContentLength > asset.Size {
-		return 0, sizeMismatch
+		return 0, errAssetSizeMismatch
 	}
 	body := assetBody{ctx, resp.Body}
 	n, err = io.Copy(dst, io.LimitReader(body, asset.Size))
@@ -50,7 +55,7 @@ func (c *AssetClient) Copy(ctx context.Context, owner, repo string, asset Releas
 	var extra [1]byte
 	if _, err := io.ReadFull(body, extra[:]); err != io.EOF {
 		if err == nil {
-			err = sizeMismatch
+			err = errAssetSizeMismatch
 		}
 		return n, err
 	}
@@ -127,7 +132,13 @@ func (c *AssetClient) assetStatus(ctx context.Context, resp *http.Response) erro
 	if err := assetContextError(ctx, diagnostic.err); err != nil {
 		return err
 	}
-	return fmt.Errorf("github assets: unexpected HTTP status %d", resp.StatusCode)
+	return assetHTTPStatus(resp.StatusCode)
+}
+
+type assetHTTPStatus int
+
+func (s assetHTTPStatus) Error() string {
+	return fmt.Sprintf("github assets: unexpected HTTP status %d", s)
 }
 
 // assetDiagnostic captures read errors without changing the existing bounded
