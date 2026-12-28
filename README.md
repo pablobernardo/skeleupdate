@@ -13,7 +13,9 @@ checks that the exact asset you expect is listed as uploaded. Choose a download 
 - [DownloadAuthenticated](#authenticate-a-release) requires both SHA-256
   integrity and Minisign authentication. It never falls back to `Download`.
 
-Neither operation installs or executes the file.
+Neither download operation installs or executes the file. The separate
+[managed installation API](#install-and-recover-a-managed-installation) is
+not in v0.2.0.
 
 [Documentation](docs/README.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
@@ -282,21 +284,83 @@ offline release evidence. A recognized layout is not proof of provenance or
 permission to run, activate, or mutate it. Revalidate before any later
 mutation.
 
+## Install and recover a managed installation
+
+Use `Install(ctx, cfg, tag)` after choosing an exact stable release tag, with
+its original spelling. It exclusively enrolls an absent installation or
+updates a confirmed schema 2 installation to a strictly newer version. It
+does not adopt occupied paths or legacy records. The stable launcher points
+through `Home/current`, which selects the effective version. The previously
+active version is retained; neither operation executes any file or provides
+an explicit rollback.
+
+Use one `InstallConfig` for both operations; it embeds the same `InspectConfig`
+you pass to `Inspect`. Supply the owner, repository and independently pinned
+Minisign public key as in [authenticated download](#authenticate-a-release).
+`Product` comes from `InspectConfig`. `AssetName(tag, platform)` must be a
+trusted, pure, deterministic, offline function returning the exact uploaded
+basename. It may be called repeatedly, including for previously installed
+tags, with platform `darwin_arm64`. Keep that policy, including the key, asset
+naming and notice names, usable for all retained versions. Install uses the
+authenticated download's default transport and download deadline. It does
+not fall back to unauthenticated downloads.
+
+The asset must be a gzip-compressed flat USTAR archive with the configured
+executable and exactly the listed `Notices` (up to eight, at most 1 MiB each).
+The executable must be a thin ARM64 Mach-O executable for macOS. This is a
+header check, not a guarantee it will run. Compressed and uncompressed limits
+are 32 MiB each. `MaxBytes` can set a lower compressed limit, including for
+offline verification; zero uses 32 MiB. Keep managed version directories
+unchanged and store user data separately from their checked contents.
+
+Use `Recover(ctx, cfg)` to reconcile a pending transition without a network
+request or an external verification tool. It rechecks signed release evidence
+and compares installed bytes with the authenticated archive. It can finish
+authorized activation or cancel an update whose pending version was never
+published and whose active and retained previous versions still verify. A
+verified confirmed installation is unchanged. An absent installation is not
+enrolled by Recover. If evidence is insufficient or the layout contradicts
+the record, Recover refuses to change it.
+
+Both operations can return an error after a visible change. Always call
+`Inspect` after an error before choosing what to do next; inspection describes
+layout, not authenticity. Use `errors.Is` for existing error identities.
+An error saying activation was confirmed but evidence retirement failed
+means the new version is already confirmed. Retrying Recover with unchanged
+policy revalidates the confirmed installation and does not guess whether
+obsolete evidence can be removed. Do not delete records, versions or evidence
+to force recovery.
+
+The active and previous versions retain their original compressed archives,
+signed manifests and signatures for offline verification (at most 32 MiB plus
+bounded signing material per version). A pending update can temporarily add a
+third copy of that evidence. After confirmation only the oldest version's
+verified evidence is eligible for retirement, not its payload. The library
+does not scan for or prune old payloads, unregistered entries, or leftover
+staging or evidence. Budget for those files and for download and staging
+space. See the [compilable example](example_test.go) and [security
+policy](SECURITY.md#managed-installation-boundary).
+
 ## Build policy for consumers
 
-For managed installation work on macOS ARM64, build natively with
-`CGO_ENABLED=1`, a C compiler and the macOS SDK. The compiler and SDK are
-build-time requirements; at runtime, internal preparation requires an ordinary
-user and a trusted, stable layout on one local writable APFS volume with
-ownership enabled and no extended ACLs in the managed entries it checks.
-Preparation is not a public install or activation API.
+For Install and Recover, build natively on macOS ARM64 with `CGO_ENABLED=1`,
+a C compiler and the macOS SDK. At runtime use an ordinary, non-elevated
+account, trusted and stable ancestors and one local writable APFS volume
+with ownership enabled. The direct parents of Home and Launcher must
+already exist as physical directories owned by that account and not writable
+by group or others. Checked entries must not have extended ACLs. Locking
+is cooperative, including between installations sharing a direct Home parent.
+After a process is killed, Recover can reconcile a visible pending
+transition if the required evidence still verifies. It does not adopt
+unpublished staging or retry evidence retirement on a confirmed installation.
+A process kill is not a power-loss test; there is no power-loss durability
+guarantee.
 
-Prefer `CGO_ENABLED=0` on Linux and Windows where your dependencies allow
-it. On macOS ARM64, a no-cgo build still supports `Check`, `Download`,
-`DownloadAuthenticated` and `Inspect`, but ACL-dependent preparation returns
-an error matching `errors.ErrUnsupported`. The existing platform limits
-still apply: Linux supports these four APIs, while Windows supports
-`Check` but not downloads or inspection.
+Install and Recover return an error matching `errors.ErrUnsupported` on
+other targets (including iOS ARM64) and on macOS ARM64 builds without cgo.
+On macOS ARM64 and Linux, no-cgo builds still support `Check`, `Download`,
+`DownloadAuthenticated` and `Inspect`; Windows supports `Check` but neither
+downloads nor inspection.
 
 ## Development
 
@@ -314,9 +378,14 @@ GOPROXY=off go test -race ./...
 
 The [CI workflow](.github/workflows/ci.yml) runs the existing Ubuntu checks
 and uses a native macOS ARM64 runner to verify ACLs, APFS preparation,
-extraction and Mach-O validation with cgo, including a race run. It also
-builds and tests without cgo, including the unsupported preparation case.
+extraction and Mach-O validation with cgo, including a race run. It checks
+explicit PASS markers for public installation, crash recovery and the
+post-confirmation cleanup error. It also builds and tests without cgo and
+requires PASS markers for unsupported preparation and installation.
 
+Crash tests kill the Go test subprocess at controlled boundaries on APFS,
+check cross-process exclusion and run Recover twice without network access.
+They do not interrupt individual filesystem calls or simulate power loss.
 CI uses synthetic fixtures, not real installs or live release checks.
 Validate consumer layouts and target volumes locally or in SkeleLab,
 including APFS with ownership disabled and, before enabling Windows
