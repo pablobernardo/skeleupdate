@@ -1,5 +1,5 @@
 # UPDATE-002 — Artifact download and integrity verification
-Base 655e5f0 · local only · Risk: item 2 (remote origin and file integrity).
+Base 655e5f0 · integrated via PRs #4 and #5 · Risk: item 2 (remote origin and file integrity).
 
 ## Specs
 S1. “UPDATE-002A — Release asset transport.” Exact public stable tag, matching unique uploaded asset and SHA256SUMS from same release, IDs and sizes; never reselect latest. internal/github only. Metadata ≤2 MiB, no redirects. GitHub API octet-stream by asset ID, direct or ≤3 validated HTTPS redirects only to distribution host release-assets.githubusercontent.com, no leaked signed URLs or credentials. Per-instance transport injection, no global mutations. Bound bodies including unknown lengths and report truncation. Preserve context and rate limit identity.
@@ -16,7 +16,7 @@ S5. “Completar pruebas, documentación y verificaciones aplicables antes de co
 
 ## Tasks
 - T1 S1,S3,S5 · UPDATE-002A · worker → independent verification → native review · completed c8a957b
-- T2 S2–S5 · UPDATE-002B · worker → measurements → independent verification → native review · local implementation in this commit (unreleased)
+- T2 S2–S5 · UPDATE-002B · worker → measurements → independent verification → native review · completed c14a0a4
 
 ## Log
 L1. Approved technical scope and constraints (original decision in Engram).

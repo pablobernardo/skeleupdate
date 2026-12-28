@@ -1,8 +1,9 @@
 # Discovery and verified download
 
 `Check` compares the installed version with the highest stable tag and, for
-an upgrade, verifies the requested asset is listed. The unreleased `Download`
-API verifies bytes for a specific tag. The consumer owns scheduling,
+an upgrade, verifies the requested asset is listed. In v0.2.0, `Download`
+checks SHA-256 for an exact tag; `DownloadAuthenticated` also requires a
+valid Minisign signature and matching release identity. The consumer owns scheduling,
 presentation, the decision to download and any use of the returned file.
 
 ## Package boundary

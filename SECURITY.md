@@ -5,8 +5,8 @@
 | Stage | Boundary |
 | --- | --- |
 | Discovery (`Check`, v0.1.0) | Matches an uploaded asset by name in public GitHub metadata for upgrades. It does not fetch artifact bytes. |
-| Integrity (`Download`, unreleased) | Checks exact size and SHA-256 against `SHA256SUMS` from the same release. It returns a private temporary file, not an installed update. |
-| Authenticity (`DownloadAuthenticated`, unreleased) | Requires a valid signature by the pinned product key over the manifest and an exact authenticated release identity. |
+| Integrity (`Download`, v0.2.0) | Checks exact size and SHA-256 against `SHA256SUMS` from the same release. It returns a private temporary file, not an installed update. |
+| Authenticity (`DownloadAuthenticated`, v0.2.0) | Requires SHA-256 integrity and a valid Minisign signature by the pinned product key over the manifest and an exact authenticated release identity. |
 | Installation and recovery | Does not extract, execute, install, activate, back up or roll back anything. |
 
 With `Download` alone, replacing both uploads allows a matching digest.
@@ -14,7 +14,7 @@ A matching name or checksum does not authorize installation or execution.
 Consumers must independently establish trust before using an artifact.
 
 Treat tags and asset names as untrusted data, not shell commands or filesystem
-paths. [Request and download limits](README.md#download-and-verify-an-artifact-unreleased)
+paths. [Request and download limits](README.md#download-and-verify-an-artifact)
 bound resource use, not the trustworthiness of a release.
 
 Both download operations share the following restrictions.

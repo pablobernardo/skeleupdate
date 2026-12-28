@@ -1,5 +1,5 @@
 # UPDATE-002C — Authenticated artifact downloads
-Base ce40de7. Local only. Security-sensitive; installation remains out of scope.
+Base ce40de7. Integrated via PRs #6 and #7. Security-sensitive; installation remains out of scope.
 
 ## Specs
 S1. Verify the exact SHA256SUMS bytes with aead.dev/minisign v0.4.0, using a consumer-pinned canonical one-line Ed25519 public key. Require modern prehashed ED signatures only. Bound signatures to 4096 bytes. Check the trusted comment only after cryptographic verification. Demonstrate official CLI interoperability with synthetic fixtures.
