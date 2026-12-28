@@ -216,6 +216,46 @@ For offline consumer tests, pass the selected operations as functions to your
 application code and substitute local results or errors in tests. No global
 transport changes or new interfaces are needed.
 
+## Inspect a managed installation
+
+Use `Inspect` on macOS or Linux to check a known layout. Set `Product` and
+`Executable` in `InspectConfig`, and give `Home` and `Launcher` as clean
+absolute paths. This API is not in v0.2.0.
+
+| Status | Meaning |
+| --- | --- |
+| `Absent` | Neither home nor launcher exists. |
+| `Managed` | The registered active version and both links agree. |
+| `RecoveryRequired` | Both versions in a registered pending transition are present; `current` names either side. |
+| `Inconsistent` | An occupied location contradicts the expected layout, including an unregistered home or launcher. |
+
+An inconclusive check returns zero and an error, never `Absent`. Invalid
+input matches `ErrInvalidConfig`; unsupported platforms return
+`errors.ErrUnsupported`. Handle filesystem errors such as permission denial.
+
+`Home/state/installation.json` is limited to 4096 bytes. Use compact JSON in
+this exact field order, with no trailing newline. The `pending` field is
+omitted when there is no transition:
+
+```json
+{"schema":1,"product":"demo","active":"v1.2.3","pending":"v2.0.0"}
+```
+
+The product must match the configured token. Tags are full SemVer with an
+optional leading `v`, at most 255 bytes. Pending and active tags must differ
+ignoring case. Each registered version needs a regular file with an execute
+bit at `Home/versions/<tag>/<executable>`. The relative `current` target must
+be exactly `versions/<tag>`; the launcher target must be exactly the absolute
+`Home/current/<executable>` path. Inspection checks the link text without
+following those links and rejects symlinks in the managed layout's directories.
+
+Supply trusted ancestors for both configured paths. Keep all parent
+directories stable during inspection, including those inside home.
+Inspection does not lock or take a concurrent snapshot. It does not
+write, repair, discover, or use the network. A recognized layout is not proof
+of provenance or permission to run, activate, or mutate it. Revalidate before
+any later mutation.
+
 ## Development
 
 Run `go mod download` to populate the module cache, then run:
