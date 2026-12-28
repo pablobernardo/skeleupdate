@@ -28,12 +28,14 @@ const (
 // extractPrepared borrows a private staging directory within withPreparationDir.
 // The caller obtains artifact through downloadAuthenticated in the same operation,
 // owns cleanup, and must not use staged output if extraction fails.
-func extractPrepared(ctx context.Context, artifact AuthenticatedArtifact, dir, executable string, notices []string) (err error) {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+func extractPrepared(ctx context.Context, artifact AuthenticatedArtifact, dir, executable string, notices []string) error {
+	_, err := extractPreparedSnapshot(ctx, artifact, dir, executable, notices)
+	return err
+}
+
+func preparedPayloadNames(executable string, notices []string) (map[string]bool, error) {
 	if len(notices) > maxPreparedNotices {
-		return ErrInvalidConfig
+		return nil, ErrInvalidConfig
 	}
 	expected := make(map[string]bool, len(notices)+1) // true for the executable
 	folded := make(map[string]bool, len(notices)+1)
@@ -41,38 +43,51 @@ func extractPrepared(ctx context.Context, artifact AuthenticatedArtifact, dir, e
 		// Use the USTAR name field alone. Restrict to ASCII so case folding
 		// catches filesystem aliases without depending on Unicode normalization.
 		if len(name) > 100 || !validSegment(name) {
-			return ErrInvalidConfig
+			return nil, ErrInvalidConfig
 		}
 		key := strings.ToLower(name)
 		if folded[key] {
-			return ErrInvalidConfig
+			return nil, ErrInvalidConfig
 		}
 		folded[key] = true
 		expected[name] = i == 0
 	}
 
+	return expected, nil
+}
+
+// Return exactly the verified snapshot parsed into the staged files, not a
+// second read of the mutable download path.
+func extractPreparedSnapshot(ctx context.Context, artifact AuthenticatedArtifact, dir, executable string, notices []string) (_ []byte, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	expected, err := preparedPayloadNames(executable, notices)
+	if err != nil {
+		return nil, err
+	}
 	snapshot, err := preparedArchiveSnapshot(ctx, artifact.Artifact())
 	if err != nil {
-		return fmt.Errorf("snapshot preparation archive: %w", err)
+		return nil, fmt.Errorf("snapshot preparation archive: %w", err)
 	}
 	files, err := readPreparedArchive(ctx, snapshot, expected)
 	if err != nil {
-		return fmt.Errorf("read preparation archive: %w", err)
+		return nil, fmt.Errorf("read preparation archive: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	staging, err := os.OpenFile(dir, preparationDirFlags, 0)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { err = errors.Join(err, staging.Close()) }()
 	for _, file := range files {
 		if err := writePreparedFile(ctx, int(staging.Fd()), file); err != nil {
-			return fmt.Errorf("stage %q: %w", file.name, err)
+			return nil, fmt.Errorf("stage %q: %w", file.name, err)
 		}
 	}
-	return ctx.Err()
+	return snapshot, ctx.Err()
 }
 
 func preparedArchiveSnapshot(ctx context.Context, file DownloadedArtifact) (_ []byte, err error) {

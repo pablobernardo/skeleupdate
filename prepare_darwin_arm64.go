@@ -60,14 +60,6 @@ func withPreparedVersion(ctx context.Context, installation InspectConfig, releas
 // Read only the fixed header and bounded load-command framing. Do not have a
 // general Mach-O parser interpret sections, offsets or symbols from these bytes.
 func validatePreparedExecutable(ctx context.Context, path string) (err error) {
-	const (
-		headerSize       = 32
-		commandHeader    = 8
-		buildVersionSize = 24
-		lcBuildVersion   = 0x32
-		platformMacOS    = 1
-		cpuSubtypeAll    = 0 // CPU_SUBTYPE_ARM64_ALL
-	)
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return err
@@ -77,11 +69,25 @@ func validatePreparedExecutable(ctx context.Context, path string) (err error) {
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || info.Size() < headerSize || info.Size() > maxPreparedTar {
+	if !info.Mode().IsRegular() {
 		return errPreparedExecutable
 	}
+	return validatePreparedMachO(ctx, f, info.Size())
+}
 
-	r := bufio.NewReader(preparedContextReader{ctx, f})
+func validatePreparedMachO(ctx context.Context, body io.Reader, length int64) error {
+	const (
+		headerSize       = 32
+		commandHeader    = 8
+		buildVersionSize = 24
+		lcBuildVersion   = 0x32
+		platformMacOS    = 1
+		cpuSubtypeAll    = 0 // CPU_SUBTYPE_ARM64_ALL
+	)
+	if length < headerSize || length > maxPreparedTar {
+		return errPreparedExecutable
+	}
+	r := bufio.NewReader(preparedContextReader{ctx, body})
 	var raw [headerSize]byte
 	word := binary.LittleEndian.Uint32
 	if _, err := io.ReadFull(r, raw[:]); err != nil {
@@ -92,7 +98,7 @@ func validatePreparedExecutable(ctx context.Context, path string) (err error) {
 		return errPreparedExecutable
 	}
 	commands, remaining := int64(word(raw[16:])), int64(word(raw[20:]))
-	if remaining > info.Size()-headerSize || commands > remaining/commandHeader {
+	if remaining > length-headerSize || commands > remaining/commandHeader {
 		return errPreparedExecutable
 	}
 

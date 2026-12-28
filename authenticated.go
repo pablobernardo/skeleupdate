@@ -44,15 +44,26 @@ func DownloadAuthenticated(ctx context.Context, cfg AuthenticatedDownloadConfig)
 }
 
 func downloadAuthenticated(ctx context.Context, cfg AuthenticatedDownloadConfig, transport http.RoundTripper, dir string) (AuthenticatedArtifact, error) {
-	file, err := downloadWithTempSetup(ctx, cfg.DownloadConfig, cfg.lookupAuthenticated, transport,
-		func() (string, error) { return protectedTempDir(dir) }, os.CreateTemp)
+	return downloadAuthenticatedManifest(ctx, cfg, transport, dir, nil)
+}
+
+// Only installation preparation asks for the bytes needed for offline
+// authorization. The public artifact remains a comparable file description.
+type signedReleaseManifest struct{ manifest, signature string }
+
+func downloadAuthenticatedManifest(ctx context.Context, cfg AuthenticatedDownloadConfig, transport http.RoundTripper, dir string, proof *signedReleaseManifest) (AuthenticatedArtifact, error) {
+	trust := cfg
+	file, err := downloadWithTempSetup(ctx, cfg.DownloadConfig,
+		func(ctx context.Context, client *github.AssetClient, cfg DownloadConfig) (github.ReleaseAsset, []byte, error) {
+			return trust.lookupAuthenticated(ctx, client, cfg, proof)
+		}, transport, func() (string, error) { return protectedTempDir(dir) }, os.CreateTemp)
 	if err != nil {
 		return AuthenticatedArtifact{}, err
 	}
 	return AuthenticatedArtifact{file: file}, nil
 }
 
-func (trust AuthenticatedDownloadConfig) lookupAuthenticated(ctx context.Context, client *github.AssetClient, cfg DownloadConfig) (github.ReleaseAsset, []byte, error) {
+func (trust AuthenticatedDownloadConfig) lookupAuthenticated(ctx context.Context, client *github.AssetClient, cfg DownloadConfig, proof *signedReleaseManifest) (github.ReleaseAsset, []byte, error) {
 	if !validSegment(trust.Product) || trust.PublicKey == "" {
 		return github.ReleaseAsset{}, nil, ErrInvalidConfig
 	}
@@ -64,10 +75,20 @@ func (trust AuthenticatedDownloadConfig) lookupAuthenticated(ctx context.Context
 	if err != nil {
 		return github.ReleaseAsset{}, nil, err
 	}
-	comment, ok := authenticity.Verify(trust.PublicKey, manifest, signature)
-	want := "skeleupdate-v1 github.com/" + cfg.Owner + "/" + cfg.Repository + " " + trust.Product + " " + cfg.Tag
-	if !ok || comment != want {
-		return github.ReleaseAsset{}, nil, ErrAuthentication
+	if err := trust.verifyReleaseManifest(manifest, signature); err != nil {
+		return github.ReleaseAsset{}, nil, err
+	}
+	if proof != nil {
+		*proof = signedReleaseManifest{manifest: string(manifest), signature: string(signature)}
 	}
 	return artifact, manifest, nil
+}
+
+func (trust AuthenticatedDownloadConfig) verifyReleaseManifest(manifest, signature []byte) error {
+	comment, ok := authenticity.Verify(trust.PublicKey, manifest, signature)
+	want := "skeleupdate-v1 github.com/" + trust.Owner + "/" + trust.Repository + " " + trust.Product + " " + trust.Tag
+	if !ok || comment != want {
+		return ErrAuthentication
+	}
+	return nil
 }
