@@ -5,12 +5,14 @@ import (
 	"errors"
 )
 
-// ErrRollbackUnavailable indicates that no confirmed pair matches the requested rollback.
+// ErrRollbackUnavailable indicates that no confirmed active and retained pair
+// matches the exact tags supplied to Rollback.
 var ErrRollbackUnavailable = errors.New("skeleupdate: rollback unavailable")
 
 // InstallConfig defines the consumer's installation layout and pinned release
-// policy. Supply the same policy for Install and Recover, including for any
-// retained version. Never derive it from release metadata or the local record.
+// policy. Supply the same policy for Install, Recover and Rollback, including
+// for any retained version. Never derive it from release metadata or the local
+// record.
 type InstallConfig struct {
 	InspectConfig
 	Owner      string
@@ -31,9 +33,9 @@ type InstallConfig struct {
 // the payload. On error, use Inspect to observe the layout before retrying;
 // publication or activation may already be visible.
 //
-// Install and Recover require macOS ARM64 with cgo, an ordinary user and
-// trusted, stable paths on one writable local APFS volume with ownership
-// enabled. Other build targets return errors.ErrUnsupported.
+// Install, Recover and Rollback require macOS ARM64 with cgo, an ordinary
+// user and trusted, stable paths on one writable local APFS volume with
+// ownership enabled. Other build targets return errors.ErrUnsupported.
 func Install(ctx context.Context, cfg InstallConfig, tag string) error {
 	return install(ctx, cfg, tag)
 }
@@ -47,4 +49,20 @@ func Install(ctx context.Context, cfg InstallConfig, tag string) error {
 // filesystem requirements.
 func Recover(ctx context.Context, cfg InstallConfig) error {
 	return recoverInstallation(ctx, cfg)
+}
+
+// Rollback switches from the confirmed active tag to the retained previous
+// tag. The caller must explicitly approve that exact pair. Under lock,
+// Rollback checks fromTag and toTag against the original spellings of the
+// confirmed and retained tags, respectively. If there is no matching pair,
+// it returns an error matching ErrRollbackUnavailable.
+//
+// Rollback reauthorizes both versions offline with cfg and swaps their roles,
+// preserving both versions and their evidence. To switch back, explicitly
+// approve a new Rollback with the reversed tags. Rollback never downloads,
+// executes or migrates data. On error, use InspectInstallation before deciding
+// what to do next; the switch may already be visible. Only Recover reconciles
+// a pending rollback. See Install for platform and filesystem requirements.
+func Rollback(ctx context.Context, cfg InstallConfig, fromTag, toTag string) error {
+	return rollback(ctx, cfg, fromTag, toTag)
 }

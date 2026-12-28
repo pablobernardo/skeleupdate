@@ -7,7 +7,7 @@
 | Discovery (`Check`, v0.1.0) | Matches an uploaded asset by name in public GitHub metadata for upgrades. It does not fetch artifact bytes. |
 | Integrity (`Download`, v0.2.0) | Checks exact size and SHA-256 against `SHA256SUMS` from the same release. It returns a private temporary file, not an installed update. |
 | Authenticity (`DownloadAuthenticated`, v0.2.0) | Requires SHA-256 integrity and a valid Minisign signature by the pinned product key over the manifest and an exact authenticated release identity. |
-| Managed installation (`Install`, `Recover`, unreleased) | Activates only the exact policy-selected archive after authenticated download or offline reverification of the installed bytes. Does not execute, back up or perform explicit rollback. |
+| Managed installation (`Install`, `Recover`, `Rollback`, unreleased) | Authenticates downloads for installation and reauthorizes retained versions offline for recovery or explicit rollback. Does not execute files or back up user data. |
 
 With `Download` alone, replacing both uploads allows a matching digest.
 A matching name or checksum does not authorize installation or execution.
@@ -68,16 +68,24 @@ The consumer supplies the trusted product, repository, independently pinned
 public key and deterministic offline asset naming policy. The installation
 record is a layout and transaction record, not a trust root. Neither a record
 hash nor a digest for a different asset basename can authorize installed
-bytes. Recover rechecks the retained original signed manifest and archive
-and compares the exact installed executable and notices with that archive.
-It never fetches missing data. If evidence is contradictory or missing, keep
-it and the installation intact for diagnosis. Inspect is only structural.
+bytes. Recover and Rollback recheck the retained signed manifests and
+archives and compare the exact installed executable and notices with those
+archives. Neither fetches missing data. If evidence is contradictory or
+missing, keep it and the installation intact for diagnosis. Inspection is
+only structural.
 
 Install checks that an update is strictly newer than the confirmed local tag;
 it does not decide which release to trust next or establish freshness,
 expiration, revocation or platform code-signing validity. Changing the pin or
 other archive policy may make retained versions unverifiable. Never replace
 a pin using data from the installation being recovered.
+
+Rollback revalidates the explicitly approved active and previous tags under
+lock. A valid older signature does not make that version safe to run or its
+data format compatible. The consumer must decide whether to approve the
+exact pair and manage any migrations or backups. The library changes version
+selection only. Recover does not initiate a rollback; it reconciles recorded
+intent based on whether the switch already happened.
 
 The macOS ARM64 cgo implementation requires stable, trusted directories
 on a writable local APFS volume with ownership enabled. It rejects elevated

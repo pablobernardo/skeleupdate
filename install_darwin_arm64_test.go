@@ -19,6 +19,96 @@ import (
 	"aead.dev/minisign"
 )
 
+func TestPublicRollbackLifecycle(t *testing.T) {
+	const a, b, c = "v1.0.0", "2.0.0", "v3.0.0"
+
+	t.Run("retained target requires reverse approval", func(t *testing.T) {
+		cfg, requests := installFixture(t, "", a, b, c)
+		ctx := t.Context()
+		assertRequests := func(want int32) {
+			t.Helper()
+			if got := requests.Load(); got != want {
+				t.Fatalf("HTTP requests = %d; want %d", got, want)
+			}
+		}
+
+		mustWorkspace(t, Install(ctx, cfg, a))
+		assertPublicInstallation(t, cfg.InspectConfig, a, "")
+		assertRequests(4)
+		mustWorkspace(t, Install(ctx, cfg, b))
+
+		// A fresh caller needs only its configured layout, with no tag
+		// history or knowledge of how the installation is stored.
+		info, originalB := assertPublicInstallation(t, cfg.InspectConfig, b, a)
+		assertRequests(8)
+		mustWorkspace(t, Rollback(ctx, cfg, info.ActiveTag, info.PreviousTag))
+		info, originalA := assertPublicInstallation(t, cfg.InspectConfig, a, b)
+		assertRequests(8)
+
+		if err := Install(ctx, cfg, info.PreviousTag); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("Install retained tag = %v; want os.ErrExist", err)
+		}
+		info, activeA := assertPublicInstallation(t, cfg.InspectConfig, a, b)
+		if !os.SameFile(originalA, activeA) {
+			t.Fatal("Install of a retained tag replaced the active executable")
+		}
+		assertRequests(8)
+
+		// A separately approved reverse rollback proves the retained B
+		// still verifies offline, with its original executable and bytes.
+		mustWorkspace(t, Rollback(ctx, cfg, info.ActiveTag, info.PreviousTag))
+		_, activeB := assertPublicInstallation(t, cfg.InspectConfig, b, a)
+		if !os.SameFile(originalB, activeB) {
+			t.Fatal("Install of a retained tag replaced its executable")
+		}
+		assertRequests(8)
+
+		mustWorkspace(t, Install(ctx, cfg, c))
+		info, _ = assertPublicInstallation(t, cfg.InspectConfig, c, b)
+		assertRequests(12)
+		mustWorkspace(t, Rollback(ctx, cfg, info.ActiveTag, info.PreviousTag))
+		assertPublicInstallation(t, cfg.InspectConfig, b, c)
+		assertRequests(12)
+	})
+
+	t.Run("direct update and rollback", func(t *testing.T) {
+		cfg, requests := installFixture(t, "", a, c)
+		ctx := t.Context()
+		mustWorkspace(t, Install(ctx, cfg, a))
+		assertPublicInstallation(t, cfg.InspectConfig, a, "")
+		mustWorkspace(t, Install(ctx, cfg, c))
+		info, _ := assertPublicInstallation(t, cfg.InspectConfig, c, a)
+		if got := requests.Load(); got != 8 {
+			t.Fatalf("fixture requests before rollback = %d; want 8", got)
+		}
+		mustWorkspace(t, Rollback(ctx, cfg, info.ActiveTag, info.PreviousTag))
+		assertPublicInstallation(t, cfg.InspectConfig, a, c)
+		if got := requests.Load(); got != 8 {
+			t.Fatalf("fixture requests after rollback = %d; want 8", got)
+		}
+	})
+}
+
+func assertPublicInstallation(t *testing.T, cfg InspectConfig, active, previous string) (InstallationInfo, os.FileInfo) {
+	t.Helper()
+	info, err := InspectInstallation(cfg)
+	want := InstallationInfo{Status: Managed, ActiveTag: active, PreviousTag: previous}
+	if err != nil || info != want {
+		t.Fatalf("InspectInstallation = %+v, %v; want %+v", info, err, want)
+	}
+	if status, err := Inspect(cfg); err != nil || status != info.Status {
+		t.Fatalf("Inspect = %v, %v; want %v", status, err, info.Status)
+	}
+	// The launcher is the consumer's configured path. Read, never run it.
+	data, err := os.ReadFile(cfg.Launcher)
+	if err != nil || string(data) != string(syntheticPreparedExecutable())+active {
+		t.Fatalf("launcher does not select the signed executable for %q: %v", active, err)
+	}
+	executable, err := os.Stat(cfg.Launcher)
+	mustWorkspace(t, err)
+	return info, executable
+}
+
 func TestInstallAndRecover(t *testing.T) {
 	const first, second, third = "v1.0.0", "2.0.0", "v3.0.0"
 	cfg, requests := installFixture(t, "", first, second, third)

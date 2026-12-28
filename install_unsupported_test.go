@@ -29,6 +29,9 @@ func TestInstallAndRecoverUnsupported(t *testing.T) {
 	if err := skeleupdate.Recover(t.Context(), cfg); !errors.Is(err, errors.ErrUnsupported) {
 		t.Errorf("Recover = %v; want errors.ErrUnsupported", err)
 	}
+	if err := skeleupdate.Rollback(t.Context(), cfg, "v2.0.0", "v1.0.0"); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("Rollback = %v; want errors.ErrUnsupported", err)
+	}
 	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
 		t.Fatalf("unsupported operations left entries: %v, %v", entries, err)
 	}

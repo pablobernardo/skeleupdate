@@ -59,7 +59,7 @@ Schema 2 optional rollback:true requires active and previous, no pending update.
 ## Tasks
 
 - [x] T1 S1,S2,S9 — Version query, rollback intent and legacy inspection; worker; 8d86b8e.
-- [ ] T2 S2–S5,S8,S9 — Locked exchange and offline reconciliation; worker; commit pending.
+- [x] T2 S2–S5,S8,S9 — Locked exchange and offline reconciliation; worker; 513c774.
 - [ ] T3 S1,S3–S7,S9 — Public rollback, consumer lifecycle and documentation; worker; commit pending.
 - [ ] T4 S1–S10 — Production interruptions, concurrency, CI and external consumer verification; worker + parent; commit pending.
 
@@ -160,3 +160,5 @@ Sin modificaciones de otros productos.
 ```
 
 T1 slice 8d86b8e tree 82b56f75 +390/-65 (160 spec), 19:05:05–19:16:52 UTC. Independent signed baseline and candidate 106/135 PASS entries; old reader rejects both sides without mutation. GPUI review-60faabf7150de2c1 approved, 4 runs 61009 tokens 63.66s, no corrections. Replace interim mutation guard test with native signed controls in T2.
+
+T2 slice 513c774 tree d753134b +509/-102 through 20:02:20 UTC including interruption and worker timeout. Independent verification found two error ordering regressions: versions directory checked too late, Install validating proofs before rejecting intent. Eight regression cases red then green before freeze. Race suite passed after initial timeout. GPUI review-ef9272d02c3491b1 approved 4 runs 61644 tokens 60.78s no corrections. T4 to exercise concurrent pair and real rollback interruption boundaries.

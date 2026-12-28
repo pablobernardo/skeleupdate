@@ -20,13 +20,13 @@ func TestRollbackExchange(t *testing.T) {
 	ctx := t.Context()
 	t.Run("absent", func(t *testing.T) {
 		assertRollbackRefused(t, cfg, ErrRollbackUnavailable, func() error {
-			return rollback(ctx, cfg, rollbackSecond, rollbackFirst)
+			return Rollback(ctx, cfg, rollbackSecond, rollbackFirst)
 		})
 	})
 	mustWorkspace(t, Install(ctx, cfg, rollbackFirst))
 	t.Run("no previous", func(t *testing.T) {
 		assertRollbackRefused(t, cfg, ErrRollbackUnavailable, func() error {
-			return rollback(ctx, cfg, rollbackFirst, "")
+			return Rollback(ctx, cfg, rollbackFirst, "")
 		})
 	})
 	mustWorkspace(t, Install(ctx, cfg, rollbackSecond))
@@ -39,7 +39,7 @@ func TestRollbackExchange(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assertRollbackRefused(t, cfg, ErrRollbackUnavailable, func() error {
-				return rollback(ctx, cfg, tc.from, tc.to)
+				return Rollback(ctx, cfg, tc.from, tc.to)
 			})
 		})
 	}
@@ -57,16 +57,16 @@ func TestRollbackExchange(t *testing.T) {
 	launcher, err := os.Lstat(cfg.Launcher)
 	mustWorkspace(t, err)
 	t.Run("exchange", func(t *testing.T) {
-		mustWorkspace(t, rollback(ctx, cfg, rollbackSecond, rollbackFirst))
+		mustWorkspace(t, Rollback(ctx, cfg, rollbackSecond, rollbackFirst))
 		assertRollbackConfirmed(t, cfg, before, rollbackFirst, rollbackSecond)
 	})
 	t.Run("repeat", func(t *testing.T) {
 		assertRollbackRefused(t, cfg, ErrRollbackUnavailable, func() error {
-			return rollback(ctx, cfg, rollbackSecond, rollbackFirst)
+			return Rollback(ctx, cfg, rollbackSecond, rollbackFirst)
 		})
 	})
 	t.Run("reverse authorization", func(t *testing.T) {
-		mustWorkspace(t, rollback(ctx, cfg, rollbackFirst, rollbackSecond))
+		mustWorkspace(t, Rollback(ctx, cfg, rollbackFirst, rollbackSecond))
 		assertRollbackConfirmed(t, cfg, before, rollbackSecond, rollbackFirst)
 		if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
 			t.Fatal("reverse exchange did not restore the original state")
@@ -239,7 +239,7 @@ func TestRollbackRefusesUnverifiedPair(t *testing.T) {
 	mustWorkspace(t, Install(t.Context(), cfg, rollbackSecond))
 	denyInstallNetwork(t)
 	checkRollbackEvidenceFailures(t, cfg, func(cfg InstallConfig) error {
-		return rollback(t.Context(), cfg, rollbackSecond, rollbackFirst)
+		return Rollback(t.Context(), cfg, rollbackSecond, rollbackFirst)
 	})
 }
 
