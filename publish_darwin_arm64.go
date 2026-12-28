@@ -176,6 +176,11 @@ func stageInstallationVersion(ctx context.Context, home *os.File, device int32, 
 		return err
 	}
 	if intent != nil {
+		// Do not record intent for a collision noticed during preparation.
+		// The exclusive rename still guards the post-intent window.
+		if err := requireInstallationVacancy(versions, tag); err != nil {
+			return err
+		}
 		if err := intent(); err != nil {
 			return err
 		}

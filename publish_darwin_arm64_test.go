@@ -190,9 +190,9 @@ func assertPublicationLocked(t *testing.T, path string) {
 	}
 }
 
-// Plant the destination after the preflight lookup to exercise the kernel
-// no-replace boundary, not just the early refusal for an occupied path.
-func TestInstallationPublicationExclusiveRename(t *testing.T) {
+// Plant the destination during download: enrollment relies on exclusive Home
+// publication, while update must detect the collision before recording intent.
+func TestInstallationPublicationDownloadCollision(t *testing.T) {
 	for _, update := range []bool{false, true} {
 		name := "Home"
 		if update {
@@ -201,10 +201,17 @@ func TestInstallationPublicationExclusiveRename(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg, release := publicationFixture(t)
 			target := cfg.Home
+			root := filepath.Dir(cfg.Home)
+			recordPath := filepath.Join(cfg.Home, "state", installationRecordName)
+			var recordInfo os.FileInfo
 			if update {
 				confirmedPublicationFixture(t, cfg, release)
 				target = filepath.Join(cfg.Home, "versions", "v3.0.0")
+				var err error
+				recordInfo, err = os.Lstat(recordPath)
+				mustWorkspace(t, err)
 			}
+			before := snapshotEvidenceFixture(t, root)
 			policy, transport := release("v3.0.0")
 			var foreign os.FileInfo
 			err := withInstallationPublication(t.Context(), cfg, policy, downloadTransport(func(req *http.Request) (*http.Response, error) {
@@ -224,19 +231,95 @@ func TestInstallationPublicationExclusiveRename(t *testing.T) {
 			if foreign == nil || !os.SameFile(foreign, got) {
 				t.Fatal("foreign destination was replaced")
 			}
-			assertPreparedNames(t, target)
+			after := snapshotEvidenceFixture(t, root)
+			delete(after, target)
+			if !reflect.DeepEqual(before, after) {
+				t.Fatal("download collision changed existing entries, including the installation record")
+			}
+			if update {
+				info, err := os.Lstat(recordPath)
+				mustWorkspace(t, err)
+				if !os.SameFile(recordInfo, info) {
+					t.Fatal("download collision replaced the confirmed record")
+				}
+			}
+		})
+	}
+}
+
+func TestInstallationPublicationPostIntentCollision(t *testing.T) {
+	cfg, release := publicationFixture(t)
+	want := confirmedPublicationFixture(t, cfg, release)
+	want.Pending = "v3.0.0"
+	policy, transport := release(want.Pending)
+	root := filepath.Dir(cfg.Home)
+	before := snapshotEvidenceFixture(t, root)
+	target := filepath.Join(cfg.Home, "versions", want.Pending)
+	var foreign os.FileInfo
+	err := withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
+		return stageInstallationVersion(t.Context(), tx.home, tx.device, policy, transport, func() error {
+			if err := writeInstallationRecord(cfg, cfg.Home, tx.device, want); err != nil {
+				return err
+			}
+			mustWorkspace(t, os.Mkdir(target, 0700))
+			var err error
+			foreign, err = os.Lstat(target)
+			return err
+		})
+	})
+	var linkErr *os.LinkError
+	if !errors.Is(err, os.ErrExist) || !errors.As(err, &linkErr) {
+		t.Fatalf("post-intent publication = %v; want exclusive rename collision", err)
+	}
+	got, err := os.Lstat(target)
+	mustWorkspace(t, err)
+	if foreign == nil || !os.SameFile(foreign, got) {
+		t.Fatal("foreign destination was replaced")
+	}
+	assertPreparedNames(t, target)
+	state, err := readInspectionRecord(cfg)
+	mustWorkspace(t, err)
+	if state != want {
+		t.Fatalf("record = %+v; want pending intent %+v", state, want)
+	}
+	after := snapshotEvidenceFixture(t, root)
+	delete(after, target)
+	delete(after, filepath.Join(cfg.Home, "state", installationRecordName))
+	delete(before, filepath.Join(cfg.Home, "state", installationRecordName))
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("post-intent collision changed entries other than the pending record")
+	}
+}
+
+func TestInstallationPublicationContinuationFailure(t *testing.T) {
+	for _, name := range []string{"initial", "update"} {
+		t.Run(name, func(t *testing.T) {
+			cfg, release := publicationFixture(t)
+			want := installationRecord{Schema: 2, Product: cfg.Product, Executable: cfg.Executable, Home: cfg.Home, Launcher: cfg.Launcher}
+			if name == "update" {
+				want = confirmedPublicationFixture(t, cfg, release)
+			}
+			want.Pending = "v3.0.0"
+			policy, transport := release(want.Pending)
 			root := filepath.Dir(cfg.Home)
-			if !update {
-				assertPreparedNames(t, root, "home")
-				return
+			failure := errors.New("synthetic continuation failure")
+			var pending map[string]string
+			err := withInstallationPublication(t.Context(), cfg, policy, transport, func(*lockedInstallation) error {
+				assertPublicationLocked(t, root)
+				assertPublicationLocked(t, cfg.Home)
+				assertPendingPublication(t, cfg, want)
+				pending = snapshotEvidenceFixture(t, root)
+				return failure
+			})
+			if !errors.Is(err, failure) {
+				t.Fatalf("publication = %v; want continuation failure", err)
 			}
-			assertPreparedNames(t, root, "demo", "home")
-			assertPreparedNames(t, cfg.Home, "current", "keep", "state", "versions")
-			state, err := readInspectionRecord(cfg)
-			mustWorkspace(t, err)
-			if state.Pending != "v3.0.0" || state.Active != "v2.0.0" || state.Previous != "v1.0.0" {
-				t.Fatalf("failed rename did not retain the pre-publication intent: %+v", state)
-			}
+			mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(*lockedInstallation) error {
+				if !reflect.DeepEqual(pending, snapshotEvidenceFixture(t, root)) {
+					t.Fatal("failed continuation changed the pending installation")
+				}
+				return nil
+			}))
 		})
 	}
 }
