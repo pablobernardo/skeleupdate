@@ -51,3 +51,21 @@ func ExampleDownload() {
 	defer os.Remove(artifact.Path)
 	fmt.Printf("Verified %d bytes against SHA-256 %s\n", artifact.Size, artifact.SHA256)
 }
+
+func ExampleDownloadAuthenticated() {
+	// Supply the independently pinned public line, not a key from the release.
+	key := os.Getenv("PINNED_PUBLIC_KEY")
+	result, err := skeleupdate.DownloadAuthenticated(context.Background(), skeleupdate.AuthenticatedDownloadConfig{
+		DownloadConfig: skeleupdate.DownloadConfig{
+			Owner: "example", Repository: "tools", Tag: "v1.2.3", AssetName: "archive.tar.gz",
+		},
+		Product: "demo", PublicKey: key,
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	file := result.Artifact()
+	defer os.Remove(file.Path)
+	fmt.Printf("Authenticated %d bytes with SHA-256 %s\n", file.Size, file.SHA256)
+}

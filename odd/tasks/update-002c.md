@@ -10,8 +10,11 @@ S4. Validate an external temporary consumer, measure equivalent builds and docum
 ## Tasks
 T1 S1 — Internal verifier, qualification and fixtures. 713e4cb.
 T2 S2 — Bounded signed material acquisition. 0bb5cdf.
-T3 S3 — Public operation and identity policy. Local, pending.
-T4 S4 — Consumer validation, measurements and guidance. Local, pending.
+T3 S3 — Public operation and identity policy. 417c8ca.
+T4 S4 — Consumer validation, measurements and guidance. Recorded in the documentation commit containing this entry.
 
 ## Log
 L1. Approved direction: independent product signing keys, signed existing checksum manifest, optional immutable releases. No TUF or installation in this increment.
+L2. Review slices: T1–T2 (verifier and transport), then T3–T4 (API and consumer guide). The combined change exceeds 400 lines.
+L3. Minisign 0.12 synthetic signatures interoperated with the Go verifier; altered comments and manifests failed. The legacy fixture is valid for the CLI but rejected by this profile.
+L4. An external Go module tested the public API over loopback TLS, verified the synthetic downloaded bytes, removed the temporary file and rejected a different product. See the [build comparison](../../docs/roadmap.md#update-002-size-comparison).

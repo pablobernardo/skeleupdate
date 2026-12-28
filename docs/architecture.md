@@ -46,4 +46,19 @@ without a second release model or a provider interface.
    caller. Failure returns no artifact and attempts cleanup; a cleanup
    failure is reported alongside the original error.
 
-Both calls leave release metadata untrusted. See the [security boundary](../SECURITY.md).
+## Authenticated download
+
+[DownloadAuthenticated](../authenticated.go) uses the same deadline, checksum
+parser, streaming and file handoff as Download. It selects a different manifest
+lookup before any temporary file is created:
+
+1. Resolve three distinct uploaded asset IDs in one exact-tag lookup. Fetch
+   the bounded signature and manifest, never the main archive first.
+2. [The internal verifier](../internal/authenticity/verify.go) restricts the
+   signature profile and uses `aead.dev/minisign` to verify the exact bytes
+   and trusted comment. The untrusted comment has no authority.
+3. Compare the authenticated identity literally with the configured repository,
+   product and tag. Feed the same manifest bytes to the checksum parser.
+   Only successful handoff produces a nonzero opaque authenticated result.
+
+All calls leave GitHub metadata untrusted. See the [security boundary](../SECURITY.md).

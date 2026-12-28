@@ -9,7 +9,8 @@ SkeleUpdate is a Go library that compares an installed version with the
 highest stable release of a public GitHub repository. For an upgrade, it
 checks that the exact asset you expect is listed as uploaded. The optional
 `Download` API in the development version verifies the bytes for an exact tag.
-Neither API authenticates a publisher or installs anything.
+Use [DownloadAuthenticated](#authenticate-a-release-unreleased) to also verify
+a product signing key and release identity. No operation installs anything.
 
 [Documentation](docs/README.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
@@ -162,7 +163,52 @@ cancellation.
 Also handle network, response and filesystem failures. A matching checksum
 [does not authenticate the publisher or authorize use](SECURITY.md).
 
-For offline consumer tests, pass `Check` and `Download` as functions to your
+## Authenticate a release (unreleased)
+
+Use `DownloadAuthenticated` when you need publisher authentication. It adds
+a detached signature to the existing download contract. No runtime CLI is
+required. See the [compilable example](example_test.go) and [trust and recovery
+guide](SECURITY.md#establish-and-maintain-trust).
+
+**Maintainer:** review the artifacts and regenerate `SHA256SUMS` from the exact
+files you intend to publish. For example, with Minisign 0.12 and a dedicated
+Ed25519 key held outside the checkout, sign once for all platforms:
+
+```sh
+minisign -S -s "$PRODUCT_SIGNING_KEY_PATH" -m SHA256SUMS \
+  -t 'skeleupdate-v1 github.com/example/tools demo v1.2.3'
+minisign -V -P "$PINNED_PUBLIC_KEY" -m SHA256SUMS
+```
+
+Check the displayed trusted comment and verify the listed hashes against
+the final files. Upload them with the unchanged manifest and
+`SHA256SUMS.minisig` to the same draft before publishing. GitHub immutable
+releases are recommended, not required. Never sign a second manifest for
+the same identity: publish a new tag instead. Use modern prehashed Ed25519
+(`ED`), not legacy `-l` or SLH-DSA. Keep the whole signature within 4096 bytes.
+
+**Consumer:** provide an `AuthenticatedDownloadConfig` containing the ordinary
+`DownloadConfig`, the product token and the independently pinned public key
+(single canonical base64 line, no newline or comment). Select the exact
+platform basename yourself. The signed trusted comment must equal:
+
+```text
+skeleupdate-v1 github.com/OWNER/REPOSITORY PRODUCT TAG
+```
+
+Use literal single spaces and exact case, including the original tag spelling.
+Product uses ASCII letters, digits, dot, underscore or hyphen; it cannot be
+empty, `.` or `..`. The signed manifest binds each exact basename to its hash.
+
+The same deadlines, Windows restriction and temporary file rules apply.
+On success, `result.Artifact()` returns a copy of the file description;
+remove its path when finished. On error the result is zero. A missing
+signature matches `ErrAssetNotFound`; an invalid signature, wrong signing key
+or identity mismatch matches `ErrAuthentication`. Empty keys and invalid
+products match `ErrInvalidConfig`. Transport errors can precede key verification.
+Never retry an authentication failure with `Download`.
+
+For offline consumer tests, pass the selected operations as functions to your
 application code and substitute local results or errors in tests. No global
 transport changes or new interfaces are needed.
 
