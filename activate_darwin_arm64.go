@@ -61,7 +61,9 @@ func (tx *lockedInstallation) activate(ctx context.Context, policy preparedVersi
 		return err
 	}
 	if record.Previous != "" {
-		return retireInstallationEvidence(versions, record.Previous, tx.device)
+		if err := retireInstallationEvidence(versions, record.Previous, tx.device); err != nil {
+			return fmt.Errorf("skeleupdate: activation confirmed; retire evidence for %q: %w", record.Previous, err)
+		}
 	}
 	return nil
 }

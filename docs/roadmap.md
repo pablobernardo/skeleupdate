@@ -50,8 +50,9 @@ These are not measurements of a published application.
 
 ## Not shipped
 
-Installation and activation
-remain out of scope. UPDATE-003 is planned, without a release target.
+UPDATE-003 adds managed installation, activation and offline recovery on
+macOS ARM64 with cgo. The APIs are not in v0.2.0; there is no release target
+here. Explicit rollback is not part of crash recovery.
 
 Windows support for both download operations is deferred to a separate increment. Validate
 private file access with SkeleLab before enabling it. `Check` is unaffected.

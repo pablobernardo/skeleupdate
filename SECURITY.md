@@ -7,7 +7,7 @@
 | Discovery (`Check`, v0.1.0) | Matches an uploaded asset by name in public GitHub metadata for upgrades. It does not fetch artifact bytes. |
 | Integrity (`Download`, v0.2.0) | Checks exact size and SHA-256 against `SHA256SUMS` from the same release. It returns a private temporary file, not an installed update. |
 | Authenticity (`DownloadAuthenticated`, v0.2.0) | Requires SHA-256 integrity and a valid Minisign signature by the pinned product key over the manifest and an exact authenticated release identity. |
-| Installation and recovery | Does not extract, execute, install, activate, back up or roll back anything. |
+| Managed installation (`Install`, `Recover`, unreleased) | Activates only the exact policy-selected archive after authenticated download or offline reverification of the installed bytes. Does not execute, back up or perform explicit rollback. |
 
 With `Download` alone, replacing both uploads allows a matching digest.
 A matching name or checksum does not authorize installation or execution.
@@ -59,7 +59,33 @@ code. A compromised build can still be signed. A valid older release can be
 replayed, and newer releases can be hidden. Neither download enforces freshness,
 expiry or a minimum version. Apply a local upgrade policy before use and
 protect or recheck the file after handoff. The authenticated result describes
-the download, not future contents at that path. No installation is authorized.
+the download, not future contents at that path. The download alone does not
+authorize installation.
+
+## Managed installation boundary
+
+The consumer supplies the trusted product, repository, independently pinned
+public key and deterministic offline asset naming policy. The installation
+record is a layout and transaction record, not a trust root. Neither a record
+hash nor a digest for a different asset basename can authorize installed
+bytes. Recover rechecks the retained original signed manifest and archive
+and compares the exact installed executable and notices with that archive.
+It never fetches missing data. If evidence is contradictory or missing, keep
+it and the installation intact for diagnosis. Inspect is only structural.
+
+Install checks that an update is strictly newer than the confirmed local tag;
+it does not decide which release to trust next or establish freshness,
+expiration, revocation or platform code-signing validity. Changing the pin or
+other archive policy may make retained versions unverifiable. Never replace
+a pin using data from the installation being recovered.
+
+The macOS ARM64 cgo implementation requires stable, trusted directories
+on a writable local APFS volume with ownership enabled. It rejects elevated
+operation and extended ACLs in checked entries and uses cooperative locks.
+It does not protect from a hostile process running as the same user or root.
+A write or cleanup error does not imply the old version is still selected.
+Inspect before retrying; successful confirmation is not undone by a later
+failure to retire obsolete evidence.
 
 ## Reporting a vulnerability
 

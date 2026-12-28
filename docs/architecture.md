@@ -1,4 +1,4 @@
-# Discovery and verified download
+# Discovery, verified download and managed installation
 
 `Check` compares the installed version with the highest stable tag and, for
 an upgrade, verifies the requested asset is listed. In v0.2.0, `Download`
@@ -118,7 +118,7 @@ The caller supplies stable trusted ancestors and holds exclusion from
 validation through any subsequent use. The caller owns workspace cleanup on
 success and failure. Neither evidence helper executes or publishes files.
 
-### Locked pending publication (internal only)
+### Locked pending publication
 
 The Darwin ARM64 publication transaction checks physical direct parents of
 Home and Launcher for ordinary-user ownership, write access without group
@@ -152,12 +152,20 @@ a subsequent failure does not roll it back. Only scratch owned by this attempt
 is cleaned up; other staging and unregistered versions are not adopted or
 pruned. No file is executed.
 
-### Locked activation and reconciliation (internal only)
+### Locked activation and reconciliation
 
-The publication continuation and recovery can use the same locked activation
-step. It validates the visible transition and reauthorizes every registered
-version that must be present using trusted policy and retained evidence, with
-no network access. For enrollment, it creates the launcher exclusively; only
+[Install and Recover](../README.md#install-and-recover-a-managed-installation)
+use the same consumer policy, embedding the inspection layout and supplying
+repository, key, asset selector, notice names and size limit. Install uses
+the existing authenticated transport defaults and invokes activation as the
+locked publication continuation. Recover only acquires the installation locks
+and invokes activation in recovery mode; it does not stage or publish a
+version and never calls the downloader.
+
+The shared activation step validates the visible transition and reauthorizes
+every registered version that must be present using trusted policy and
+retained evidence, with no network access. For enrollment, it creates the
+launcher exclusively; only
 recovery accepts an existing exact link. For updates, it leaves the launcher
 unchanged and atomically replaces `current` with a relative link. Recovery
 also accepts `current` already pointing to the verified pending version and
@@ -172,8 +180,10 @@ previous version's verified evidence directory. It removes only the three
 known evidence files and that directory, never the version directory,
 executable, notices, or other data. It does not search for stale evidence.
 A crash before synced confirmation leaves the evidence untouched. A crash or
-I/O error during retirement can leave some or all obsolete evidence behind;
-a subsequent confirmed no-op does not guess whether that evidence can be
+I/O error during retirement can leave some or all obsolete evidence behind.
+A retirement error reports that activation was already confirmed and wraps
+the underlying cause. Callers must inspect the layout after errors. A
+subsequent confirmed no-op does not guess whether that evidence can be
 removed. Activation and recovery do not execute files or perform rollback.
 
 ## Installation record and inspection
@@ -192,7 +202,7 @@ suppress record read errors. Inspection does not adopt staging or
 reconcile these states.
 
 Schema 2 carries no key, hash, or evidence path. Inspect neither reads
-offline evidence nor authorizes action. The private activation step requires
+offline evidence nor authorizes action. The shared activation step requires
 reauthorization before using retained versions, even when the layout is
 structurally coherent. A future explicit rollback must verify
 the retained target under its applicable trusted policy. Authenticity

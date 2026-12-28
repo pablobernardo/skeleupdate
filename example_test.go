@@ -69,3 +69,46 @@ func ExampleDownloadAuthenticated() {
 	defer os.Remove(file.Path)
 	fmt.Printf("Authenticated %d bytes with SHA-256 %s\n", file.Size, file.SHA256)
 }
+
+func ExampleInstall() {
+	ctx := context.Background()
+	// Use trusted paths on the same local APFS volume and provision the
+	// direct parent directories first, as the ordinary user running this code.
+	cfg := skeleupdate.InstallConfig{
+		InspectConfig: skeleupdate.InspectConfig{
+			Product:    "demo",
+			Executable: "demo",
+			Home:       "/Users/example/apps/demo",
+			Launcher:   "/Users/example/bin/demo",
+		},
+		Owner:      "example",
+		Repository: "tools",
+		PublicKey:  "INDEPENDENTLY_PINNED_MINISIGN_PUBLIC_KEY",
+		AssetName: func(tag, platform string) string {
+			return "demo_" + tag + "_" + platform + ".tar.gz"
+		},
+		Notices: []string{"LICENSE"},
+	}
+	status, err := skeleupdate.Inspect(cfg.InspectConfig)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	switch status {
+	case skeleupdate.Absent, skeleupdate.Managed:
+		// Use the original tag chosen by your local release policy.
+		err = skeleupdate.Install(ctx, cfg, "v1.2.3")
+	case skeleupdate.RecoveryRequired:
+		// Reuse the same policy; Recover verifies the retained archive offline.
+		err = skeleupdate.Recover(ctx, cfg)
+	default:
+		fmt.Println("Installation layout needs investigation")
+		return
+	}
+	if err != nil {
+		// The old version is not necessarily still active. Inspect before
+		// considering another operation; do not delete evidence to retry.
+		status, inspectErr := skeleupdate.Inspect(cfg.InspectConfig)
+		fmt.Printf("Operation failed: %v; inspect: %v (%v)\n", err, status, inspectErr)
+	}
+}
