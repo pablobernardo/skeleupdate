@@ -4,6 +4,7 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/pablobernardo/skeleupdate/internal/authenticity"
 	"golang.org/x/mod/semver"
 )
 
@@ -25,6 +27,7 @@ var (
 	ErrAmbiguousAsset         = errors.New("github assets: ambiguous uploaded artifact")
 	ErrChecksumAssetNotFound  = errors.New("github assets: uploaded SHA256SUMS not found")
 	ErrAmbiguousChecksumAsset = errors.New("github assets: ambiguous uploaded SHA256SUMS")
+	ErrInvalidSignatureAsset  = errors.New("github assets: signature shares an asset ID")
 	errMetadataTooLarge       = fmt.Errorf("github assets: metadata exceeds size limit: %w", ErrAssetTooLarge)
 )
 
@@ -47,11 +50,39 @@ func NewAssetClient(transport http.RoundTripper, rateLimited error) *AssetClient
 type ReleaseAsset struct{ ID, Size int64 }
 
 // ReleaseAssets pairs the requested asset with SHA256SUMS from the same release.
-type ReleaseAssets struct{ Artifact, Checksums ReleaseAsset }
+type ReleaseAssets struct{ Artifact, Checksums, signature ReleaseAsset }
+
+// MaxChecksumBytes caps the SHA256SUMS asset for both download paths.
+const MaxChecksumBytes = 64 << 10
+
+const signatureName = "SHA256SUMS.minisig"
+
+// LookupSigned also fetches the detached signature, without trusting it.
+func (c *AssetClient) LookupSigned(ctx context.Context, owner, repo, tag, name string) (ReleaseAssets, []byte, error) {
+	if name == signatureName {
+		return ReleaseAssets{}, nil, ErrInvalidConfig
+	}
+	assets, err := c.lookup(ctx, owner, repo, tag, name, true)
+	if err != nil {
+		return ReleaseAssets{}, nil, err
+	}
+	if assets.Checksums.Size > MaxChecksumBytes {
+		return ReleaseAssets{}, nil, ErrAssetTooLarge
+	}
+	var signature bytes.Buffer
+	if _, err := c.Copy(ctx, owner, repo, assets.signature, &signature, authenticity.MaxSignatureBytes); err != nil {
+		return ReleaseAssets{}, nil, fmt.Errorf("read %s: %w", signatureName, err)
+	}
+	return assets, signature.Bytes(), nil
+}
 
 // Lookup reads at most 2 MiB of metadata for the exact stable tag, with no
 // redirects or fallback. On failure it returns a zero ReleaseAssets.
-func (c *AssetClient) Lookup(ctx context.Context, owner, repo, tag, name string) (result ReleaseAssets, err error) {
+func (c *AssetClient) Lookup(ctx context.Context, owner, repo, tag, name string) (ReleaseAssets, error) {
+	return c.lookup(ctx, owner, repo, tag, name, false)
+}
+
+func (c *AssetClient) lookup(ctx context.Context, owner, repo, tag, name string, signed bool) (result ReleaseAssets, err error) {
 	base, err := assetReleaseURL(owner, repo)
 	if err != nil {
 		return result, err
@@ -89,7 +120,7 @@ func (c *AssetClient) Lookup(ctx context.Context, owner, repo, tag, name string)
 	if int64(len(data)) < resp.ContentLength {
 		return result, errAssetTruncated
 	}
-	return matchReleaseAssets(data, tag, name)
+	return matchReleaseAssets(data, tag, name, signed)
 }
 
 func assetReleaseURL(owner, repo string) (string, error) {
@@ -102,7 +133,7 @@ func assetReleaseURL(owner, repo string) (string, error) {
 	return "https://api.github.com/repos/" + owner + "/" + repo + "/releases", nil
 }
 
-func matchReleaseAssets(data []byte, tag, name string) (ReleaseAssets, error) {
+func matchReleaseAssets(data []byte, tag, name string, signed bool) (ReleaseAssets, error) {
 	var release struct {
 		ID         int64  `json:"id"`
 		Tag        string `json:"tag_name"`
@@ -134,6 +165,11 @@ func matchReleaseAssets(data []byte, tag, name string) (ReleaseAssets, error) {
 			slot = &result.Artifact
 		case "SHA256SUMS":
 			slot = &result.Checksums
+		case signatureName:
+			if !signed {
+				continue
+			}
+			slot = &result.signature
 		default:
 			continue
 		}
@@ -156,6 +192,14 @@ func matchReleaseAssets(data []byte, tag, name string) (ReleaseAssets, error) {
 	}
 	if result.Artifact.ID == result.Checksums.ID {
 		return ReleaseAssets{}, invalid
+	}
+	if signed {
+		switch result.signature.ID {
+		case 0:
+			return ReleaseAssets{}, fmt.Errorf("%s: %w", signatureName, ErrAssetNotFound)
+		case result.Artifact.ID, result.Checksums.ID:
+			return ReleaseAssets{}, ErrInvalidSignatureAsset
+		}
 	}
 	return result, nil
 }

@@ -17,10 +17,7 @@ import (
 	"github.com/pablobernardo/skeleupdate/internal/github"
 )
 
-const (
-	defaultMaxDownload = 128 << 20
-	maxChecksumBytes   = 64 << 10
-)
+const defaultMaxDownload = 128 << 20
 
 // Download fetches the exact stable tag and verifies the uploaded artifact
 // against SHA256SUMS from the same release. It does not authenticate the publisher.
@@ -87,7 +84,7 @@ func downloadWithTempSetup(ctx context.Context, cfg DownloadConfig, transport ht
 		return result, downloadError(err)
 	}
 	var sums bytes.Buffer
-	if _, err := client.Copy(ctx, cfg.Owner, cfg.Repository, assets.Checksums, &sums, maxChecksumBytes); err != nil {
+	if _, err := client.Copy(ctx, cfg.Owner, cfg.Repository, assets.Checksums, &sums, github.MaxChecksumBytes); err != nil {
 		return result, fmt.Errorf("read SHA256SUMS: %w", downloadError(err))
 	}
 	expected, err := parseChecksums(sums.String(), cfg.AssetName)
