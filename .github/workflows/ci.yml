@@ -58,7 +58,19 @@ jobs:
             TestPreparationWorkspace \
             TestWithPreparedVersion/borrows_prepared_version \
             TestExtractPrepared/SkeleFoo_release_layout \
-            TestWithPreparedVersion/fat_Mach-O; do
+            TestWithPreparedVersion/fat_Mach-O \
+            TestInstallAndRecover \
+            TestInstallationCrashRecovery/initial_private \
+            TestInstallationCrashRecovery/initial_published \
+            TestInstallationCrashRecovery/initial_launcher \
+            TestInstallationCrashRecovery/update_staged \
+            TestInstallationCrashRecovery/update_intent \
+            TestInstallationCrashRecovery/update_published \
+            TestInstallationCrashRecovery/update_switched \
+            TestInstallationCrashRecovery/update_confirmed \
+            TestInstallationCrashRecovery/foreign_launcher \
+            TestInstallationCrashRecovery/missing_evidence \
+            TestInstallationRetirementFailureAfterConfirmation; do
             if ! grep -E "^ *--- PASS: $case_name \(" "$log"; then
               printf 'Missing PASS: %s\n' "$case_name" >&2
               exit 1
@@ -74,5 +86,10 @@ jobs:
           GOPROXY=off go test -count=1 -v ./... | tee "$log"
           if ! grep -E '^--- PASS: TestPreparationWithoutCGO \(' "$log"; then
             printf 'Missing PASS: TestPreparationWithoutCGO\n' >&2
+            exit 1
+          fi
+          if ! grep -E '^--- PASS: TestInstallAndRecoverUnsupported \(' \
+              "$log"; then
+            printf 'Missing PASS: TestInstallAndRecoverUnsupported\n' >&2
             exit 1
           fi

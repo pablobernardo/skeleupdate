@@ -83,7 +83,11 @@ func TestInspectSchema2Record(t *testing.T) {
 		{"trailing newline", `}`, "}\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg := schema2Layout(t, "A", "v1.2.3", "", "")
+			published := "A"
+			if tt.name == "initial cannot name previous" {
+				published = "AC" // Previous exists; only initial-record validation should reject it.
+			}
+			cfg := schema2Layout(t, published, "v1.2.3", "", "")
 			record := strings.Replace(boundRecord, tt.old, tt.replacement, 1)
 			assertSchema2Inspection(t, cfg, bindRecord(record, cfg), su.Inconsistent)
 		})

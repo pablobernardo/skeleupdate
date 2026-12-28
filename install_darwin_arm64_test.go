@@ -1,4 +1,4 @@
-//go:build cgo
+//go:build cgo && !ios
 
 package skeleupdate
 
@@ -149,6 +149,48 @@ func TestRecoverRefusesCancellationWithAlteredPrevious(t *testing.T) {
 	assertInstalled(t, cfg, second, first)
 }
 
+func TestInstallationRetirementFailureAfterConfirmation(t *testing.T) {
+	cfg, requests := installFixture(t, "", crashOldest, crashActive, crashTarget)
+	ctx := t.Context()
+	mustWorkspace(t, Install(ctx, cfg, crashOldest))
+	mustWorkspace(t, Install(ctx, cfg, crashActive))
+	root := filepath.Dir(cfg.Home)
+	policy := cfg.preparedPolicy().forInstallationTag(crashTarget)
+	var before map[string]string
+	var pending installationRecord
+	err := withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, func(tx *lockedInstallation) error {
+		record, status, err := tx.validate(ctx, policy)
+		mustWorkspace(t, err)
+		if status != RecoveryRequired {
+			t.Fatalf("after publication: got %v; want RecoveryRequired", status)
+		}
+		pending = record
+		versions, err := openWritableInstallationDirectory(filepath.Join(cfg.Home, "versions"), tx.device)
+		mustWorkspace(t, err)
+		defer func() { mustWorkspace(t, versions.Close()) }()
+		mustWorkspace(t, tx.switchInstallationCurrent(record))
+		// Simulate obsolete evidence becoming unavailable after validation.
+		// Move it aside rather than deleting it; recovery must not touch it.
+		proof := filepath.Join(versions.Name(), record.Previous, preparedEvidenceDir)
+		mustWorkspace(t, os.Rename(proof, filepath.Join(root, "obsolete-proof")))
+		before = snapshotEvidenceFixture(t, root)
+		return tx.confirmAndRetireActivation(versions, record)
+	})
+	if !errors.Is(err, os.ErrNotExist) || !strings.HasPrefix(err.Error(), `skeleupdate: activation confirmed; retire evidence for "`+crashOldest+`": `) {
+		t.Fatalf("activation = %v; want a post-confirmation error wrapping os.ErrNotExist", err)
+	}
+	assertActivationConfirmed(t, cfg.InspectConfig, pending, before, false)
+	assertInstalled(t, cfg, crashTarget, crashActive)
+	confirmed := snapshotEvidenceFixture(t, root)
+	denyInstallNetwork(t)
+	for attempt := 1; attempt <= 2; attempt++ {
+		mustWorkspace(t, Recover(ctx, cfg))
+		if !reflect.DeepEqual(confirmed, snapshotEvidenceFixture(t, root)) || requests.Load() != 12 {
+			t.Fatalf("Recover #%d changed confirmed state or made a request", attempt)
+		}
+	}
+}
+
 func assertInstalled(t *testing.T, cfg InstallConfig, active, previous string) {
 	t.Helper()
 	status, err := Inspect(cfg.InspectConfig)
@@ -189,6 +231,16 @@ func denyInstallNetwork(t *testing.T) {
 
 func installFixture(t *testing.T, defect string, tags ...string) (InstallConfig, *atomic.Int32) {
 	t.Helper()
+	cfg, bodies := installReleaseFixture(t, defect, tags...)
+	return cfg, serveInstallReleases(t, bodies)
+}
+
+func installAssetName(tag, platform string) string {
+	return "demo_" + tag + "_" + platform + ".tar.gz"
+}
+
+func installReleaseFixture(t *testing.T, defect string, tags ...string) (InstallConfig, map[string][]byte) {
+	t.Helper()
 	root := t.TempDir()
 	public, private, err := minisign.GenerateEdDSAKey(nil)
 	mustWorkspace(t, err)
@@ -197,7 +249,7 @@ func installFixture(t *testing.T, defect string, tags ...string) (InstallConfig,
 			Product: "demo", Executable: "demo", Home: filepath.Join(root, "home"), Launcher: filepath.Join(root, "demo"),
 		},
 		Owner: "example", Repository: "tools", PublicKey: public.String(), Notices: []string{"LICENSE"},
-		AssetName: func(tag, platform string) string { return "demo_" + tag + "_" + platform + ".tar.gz" },
+		AssetName: installAssetName,
 	}
 	bodies := make(map[string][]byte)
 	for i, tag := range tags {
@@ -226,6 +278,11 @@ func installFixture(t *testing.T, defect string, tags ...string) (InstallConfig,
 			bodies[fmt.Sprintf("assets/%d", base+j)] = body
 		}
 	}
+	return cfg, bodies
+}
+
+func serveInstallReleases(t *testing.T, bodies map[string][]byte) *atomic.Int32 {
+	t.Helper()
 	var requests atomic.Int32
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -242,5 +299,5 @@ func installFixture(t *testing.T, defect string, tags ...string) (InstallConfig,
 	original := http.DefaultTransport
 	http.DefaultTransport = cloneLoopbackTransport(t, srv)
 	t.Cleanup(func() { http.DefaultTransport = original })
-	return cfg, &requests
+	return &requests
 }

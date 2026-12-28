@@ -57,6 +57,10 @@ func (tx *lockedInstallation) activate(ctx context.Context, policy preparedVersi
 	if err := tx.switchInstallationCurrent(record); err != nil {
 		return err
 	}
+	return tx.confirmAndRetireActivation(versions, record)
+}
+
+func (tx *lockedInstallation) confirmAndRetireActivation(versions *os.File, record installationRecord) error {
 	if err := tx.confirmActivation(record); err != nil {
 		return err
 	}

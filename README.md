@@ -350,11 +350,15 @@ with ownership enabled. The direct parents of Home and Launcher must
 already exist as physical directories owned by that account and not writable
 by group or others. Checked entries must not have extended ACLs. Locking
 is cooperative, including between installations sharing a direct Home parent.
-There is no power-loss durability guarantee.
+After a process is killed, Recover can reconcile a visible pending
+transition if the required evidence still verifies. It does not adopt
+unpublished staging or retry evidence retirement on a confirmed installation.
+A process kill is not a power-loss test; there is no power-loss durability
+guarantee.
 
 Install and Recover return an error matching `errors.ErrUnsupported` on
-other targets and on macOS ARM64 builds without cgo. On macOS ARM64 and
-Linux, no-cgo builds still support `Check`, `Download`,
+other targets (including iOS ARM64) and on macOS ARM64 builds without cgo.
+On macOS ARM64 and Linux, no-cgo builds still support `Check`, `Download`,
 `DownloadAuthenticated` and `Inspect`; Windows supports `Check` but neither
 downloads nor inspection.
 
@@ -374,9 +378,14 @@ GOPROXY=off go test -race ./...
 
 The [CI workflow](.github/workflows/ci.yml) runs the existing Ubuntu checks
 and uses a native macOS ARM64 runner to verify ACLs, APFS preparation,
-extraction and Mach-O validation with cgo, including a race run. It also
-builds and tests without cgo, including the unsupported preparation case.
+extraction and Mach-O validation with cgo, including a race run. It checks
+explicit PASS markers for public installation, crash recovery and the
+post-confirmation cleanup error. It also builds and tests without cgo and
+requires PASS markers for unsupported preparation and installation.
 
+Crash tests kill the Go test subprocess at controlled boundaries on APFS,
+check cross-process exclusion and run Recover twice without network access.
+They do not interrupt individual filesystem calls or simulate power loss.
 CI uses synthetic fixtures, not real installs or live release checks.
 Validate consumer layouts and target volumes locally or in SkeleLab,
 including APFS with ownership disabled and, before enabling Windows

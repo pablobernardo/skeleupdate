@@ -186,6 +186,15 @@ the underlying cause. Callers must inspect the layout after errors. A
 subsequent confirmed no-op does not guess whether that evidence can be
 removed. Activation and recovery do not execute files or perform rollback.
 
+On APFS, the crash tests stop and kill the test binary while it holds real
+installation locks. They check contention from the parent and then use
+public Recover twice to check reconciliation and preservation, including
+private staging and user data. The tests stop at controlled boundaries,
+including after confirmation but before retirement. A separate filesystem
+fixture checks a failed retirement, not an interruption mid-unlink. This
+is not proof of persistence after power loss, a kernel crash, or a storage
+failure, nor does it test every point inside a filesystem call.
+
 ## Installation record and inspection
 
 [Inspect](../README.md#inspect-a-managed-installation) reads legacy schema 1
@@ -207,3 +216,14 @@ reauthorization before using retained versions, even when the layout is
 structurally coherent. A future explicit rollback must verify
 the retained target under its applicable trusted policy. Authenticity
 alone is not freshness, and crash recovery is not explicit rollback.
+
+## UPDATE-003C architecture reassessment
+
+Keep orchestration in the root. Inspection and the locked transaction share
+one record and transition model; pending publication and recovery use the
+same policy, archive parser and evidence checks. Moving the transaction into
+`internal/installation` now would split those invariants across a new
+boundary or require another model. The GitHub adapter stays transport-only
+and the internal signature verifier knows nothing about installation paths.
+There is no separate archive caller that needs an `internal/archive` API;
+revisit that boundary when an independent caller needs the same format.

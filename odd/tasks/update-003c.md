@@ -82,8 +82,8 @@ Continúa con UPDATE-003C.”
 - [x] T1 S1,S3,S5,S7 — Record, inspection and transition contract; worker; d3ddc8f.
 - [x] T2 S2,S3,S7,S9 — Exclusive enrollment and authenticated publication; worker; 936bc84, c6731bb.
 - [x] T3 S1,S4,S7 — Activation and stable launcher; worker; b5e4493.
-- [ ] T4 S3,S5,S6,S7,S9 — Recovery and public operations; worker; commit pending.
-- [ ] T5 S1–S9 — Crash/concurrency evidence, docs, CI and architecture check; worker + parent; commit pending.
+- [x] T4 S3,S5,S6,S7,S9 — Recovery and public operations; worker; 46917ff.
+- [x] T5 S1–S9 — Crash/concurrency evidence, docs, CI and architecture check; worker + parent; this commit.
 
 ## Log
 
@@ -518,3 +518,7 @@ T2 evidence slice 936bc84 tree 1fec1d23 +704/-46 through 17:46:10 UTC; 16 indepe
 T2 publication slice c6731bb tree 51c2bd73 +1009/-3 through 18:04:48 UTC. Independent APFS continuation, collisions and preservation passed after scratch metadata fix. GPUI review-f13ca0654e1cac5c approved 4 runs 84860 tokens 108.10s no correction. Integration: recheck vacancy before intent, pin continuation failures, document parent contention.
 
 T3 b5e4493 tree 5ef26c6f +517/-26 through 18:16:53 UTC. Independent 13 tests/47 subtests passed including 8 ambiguous layouts; baseline reproduced collision. GPUI review-3479d3e39999c05f approved 4 runs 63352 tokens 65.36s no correction. Public boundary: distinguish post-confirmation evidence retirement errors and pin corrupt previous with pending absent.
+
+T4 46917ff tree b099d30e +551/-30 through 18:28:58 UTC. Public probes passed after scratch assertion correction (16 tests, 55 subtests); Recover offline with PATH empty. GPUI review-db902243ab8fd813 approved 4 runs 71651 tokens 75.59s no correction. T5: exclude iOS from public Darwin cgo entry points (go list reproduced) and test post-confirmation cleanup failure.
+
+T5 local checks: ten controlled SIGKILL scenarios on APFS; native 17/17 and no-cgo 2/2 required PASS markers, race and development checks passed. iOS file selection corrected. Hosted CI pending integration. Final review and commit identities tracked externally to avoid a self-referencing commit.
