@@ -115,9 +115,66 @@ network fallback. A missing or contradictory entry is an error, not a cue
 to repair the tree.
 
 The caller supplies stable trusted ancestors and holds exclusion from
-validation through any subsequent use. Enrollment, publication, recovery,
-pruning, and crash durability are outside these helpers. The caller owns
-workspace cleanup on success and failure. Neither helper executes files.
+validation through any subsequent use. The caller owns workspace cleanup on
+success and failure. Neither evidence helper executes or publishes files.
+
+### Locked pending publication (internal only)
+
+The Darwin ARM64 publication transaction checks physical direct parents of
+Home and Launcher for ordinary-user ownership, write access without group
+or other writers, no extended ACLs, and one writable local APFS volume with
+ownership enabled. The caller supplies stable trusted ancestors, including
+those above the checked parents. The nonblocking Home-parent lock precedes
+any occupancy decision; the Home inode lock precedes staging or publication
+and stays held through the synchronous continuation and cleanup. Existing
+payload-only preparation uses the same Home inode lock. Distinct
+installations with the same direct Home parent contend for its lock, even
+if their launchers and versions are unrelated. Exclusion is cooperative,
+not protection from a hostile process running as the same user.
+
+- Enrollment stages a complete private sibling Home with signed version
+  evidence, the initial pending record and `current`. It publishes that inode
+  with Darwin's exclusive rename and leaves Launcher absent.
+- Update requires a confirmed, bound schema 2 installation, reauthorizes
+  the active and any retained previous version offline, and requires a
+  strictly newer stable tag and a vacant destination. It syncs the staged
+  version, rechecks vacancy, and persists the bounded pending record by atomic
+  replacement before exclusively publishing the version. A collision observed
+  before intent leaves the confirmed record unchanged. A collision after
+  intent fails the exclusive rename and leaves the pending record and the
+  foreign entry intact. Publication leaves `current`, Launcher, and all
+  existing version and user data in place.
+
+Record writes sync the new file and its directory. Publication syncs the
+prepared files and relevant directories and reports sync failures; it makes
+no power-loss durability guarantee. Once a record or version becomes visible,
+a subsequent failure does not roll it back. Only scratch owned by this attempt
+is cleaned up; other staging and unregistered versions are not adopted or
+pruned. No file is executed.
+
+### Locked activation and reconciliation (internal only)
+
+The publication continuation and recovery can use the same locked activation
+step. It validates the visible transition and reauthorizes every registered
+version that must be present using trusted policy and retained evidence, with
+no network access. For enrollment, it creates the launcher exclusively; only
+recovery accepts an existing exact link. For updates, it leaves the launcher
+unchanged and atomically replaces `current` with a relative link. Recovery
+also accepts `current` already pointing to the verified pending version and
+syncs the relevant parent directories before confirming, even if this call
+changed no links. Confirmation records pending as active and the previously
+active version as previous. Only recovery can cancel a pending update whose
+version is absent and whose links still select the old active version. A
+validated confirmed installation is a no-op; ambiguity stops the transition.
+
+Only after the confirmation is synced may the transaction retire the old
+previous version's verified evidence directory. It removes only the three
+known evidence files and that directory, never the version directory,
+executable, notices, or other data. It does not search for stale evidence.
+A crash before synced confirmation leaves the evidence untouched. A crash or
+I/O error during retirement can leave some or all obsolete evidence behind;
+a subsequent confirmed no-op does not guess whether that evidence can be
+removed. Activation and recovery do not execute files or perform rollback.
 
 ## Installation record and inspection
 
@@ -135,8 +192,8 @@ suppress record read errors. Inspection does not adopt staging or
 reconcile these states.
 
 Schema 2 carries no key, hash, or evidence path. Inspect neither reads
-offline evidence nor authorizes action. Future Install and Recover must
-require reauthorization before using retained versions, even when the
-layout is structurally coherent. A future explicit rollback must verify
+offline evidence nor authorizes action. The private activation step requires
+reauthorization before using retained versions, even when the layout is
+structurally coherent. A future explicit rollback must verify
 the retained target under its applicable trusted policy. Authenticity
 alone is not freshness, and crash recovery is not explicit rollback.
