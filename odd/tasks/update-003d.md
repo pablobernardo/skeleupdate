@@ -61,7 +61,7 @@ Schema 2 optional rollback:true requires active and previous, no pending update.
 - [x] T1 S1,S2,S9 — Version query, rollback intent and legacy inspection; worker; 8d86b8e.
 - [x] T2 S2–S5,S8,S9 — Locked exchange and offline reconciliation; worker; 513c774.
 - [x] T3 S1,S3–S7,S9 — Public rollback, consumer lifecycle and documentation; worker; 6d25bf4.
-- [ ] T4 S1–S10 — Production interruptions, concurrency, CI and external consumer verification; worker + parent; commit pending.
+- [x] T4 S1–S10 — Production interruptions, concurrency, CI and external consumer verification; worker + parent; 9a587bc.
 
 ## Log
 
@@ -164,3 +164,7 @@ T1 slice 8d86b8e tree 82b56f75 +390/-65 (160 spec), 19:05:05–19:16:52 UTC. Ind
 T2 slice 513c774 tree d753134b +509/-102 through 20:02:20 UTC including interruption and worker timeout. Independent verification found two error ordering regressions: versions directory checked too late, Install validating proofs before rejecting intent. Eight regression cases red then green before freeze. Race suite passed after initial timeout. GPUI review-ef9272d02c3491b1 approved 4 runs 61644 tokens 60.78s no corrections. T4 to exercise concurrent pair and real rollback interruption boundaries.
 
 T3 slice 6d25bf4 tree a7b6381a +262/-59 through 20:12:35 UTC. S6 verified early in a separate Go module: six subprocesses, both routes, static policy only after restart, zero offline dial attempts after scratch mode fix. All eight T2 regression controls independently passed. GPUI review-0fba8f2dd5c655be approved 4 runs 53559 tokens 42.70s no corrections.
+
+T4 slice 9a587bc tree 9244181d +285/-100 through 20:24:10 UTC. Independent S1–S10 verification passed locally, including four public-path SIGKILL boundaries, offline recovery twice, contention and stale retry. Native gates 26+2 (previously 17+2); hosted CI not run. GPUI review-6e00a436efbbc899 approved 4 runs 55347 tokens 62.46s no corrections. Advisory R3-001: shared ten-second test deadline may affect slow runners. No power-loss claim.
+
+Four local units: +1319/-199 against 3505646, 79m05s elapsed including interruption. Four approvals, 16 runs, 231559 review tokens, no formal corrections or maintenance interventions. Reassess installation engine organization before v0.3.0. No publication.
