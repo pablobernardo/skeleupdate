@@ -1,0 +1,57 @@
+package skeleupdate
+
+import (
+	"errors"
+	"path/filepath"
+	"strings"
+)
+
+// InspectConfig names an installation and its launcher. Product is an ASCII
+// segment (letters, digits, dot, underscore or hyphen, but not . or ..).
+// Executable is a basename; Home and Launcher are clean absolute paths.
+type InspectConfig struct {
+	Product    string
+	Executable string
+	Home       string
+	Launcher   string
+}
+
+// InstallationStatus describes the observed layout. Zero is reserved for errors.
+type InstallationStatus uint8
+
+const (
+	// Absent means neither home nor launcher exists.
+	Absent InstallationStatus = iota + 1
+	// Managed means the registered active layout is coherent.
+	Managed
+	// RecoveryRequired means a coherent pending transition is recorded.
+	RecoveryRequired
+	// Inconsistent means an occupied layout contradicts the managed format.
+	Inconsistent
+)
+
+// Inspect checks the supplied locations without discovery, network, locking or
+// writes. Supply trusted ancestors for the configured paths and keep all
+// directories used as parents, including those within Home, stable during
+// inspection. Inspect is not a concurrent snapshot and does not establish
+// provenance or authorize execution or mutation. Revalidate before any mutation.
+//
+// Inspect is supported on macOS and Linux. It returns zero and an error for
+// invalid configuration or inconclusive checks, including unsupported platforms.
+func Inspect(cfg InspectConfig) (InstallationStatus, error) {
+	if inspectInstallation == nil {
+		return 0, errors.ErrUnsupported
+	}
+	if !validSegment(cfg.Product) || !validAssetBasename(cfg.Executable) ||
+		!cleanAbsolute(cfg.Home) || !cleanAbsolute(cfg.Launcher) {
+		return 0, ErrInvalidConfig
+	}
+	return inspectInstallation(cfg)
+}
+
+func cleanAbsolute(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path && strings.IndexByte(path, 0) < 0
+}
+
+// Set once at initialization on platforms with the required file-open flags.
+var inspectInstallation func(InspectConfig) (InstallationStatus, error)
