@@ -28,17 +28,26 @@ compressed package went from 7,188,107 to 3,581,244 bytes with `-s -w`.
 These figures are specific to those builds and do not predict size on other
 targets, with another toolchain, or with an already-linked HTTP stack.
 
-For UPDATE-002, compare temporary `Check`-only and `Check` plus `Download`
-consumers under identical settings. Compare raw and compressed sizes, each
-with default and `-s -w` builds. FOO-UPD-001 is a baseline reference, not a
-measurement of the incremental download cost.
+### UPDATE-002 size comparison
+
+Equivalent temporary Go 1.27.5 darwin/arm64 consumers at `417c8ca`, CGO off,
+`-trimpath`, stripped with `-s -w`, gzip with `-n -9`. All values in bytes.
+
+| Operations linked | Normal | Normal gzip | Stripped | Stripped gzip |
+| --- | ---: | ---: | ---: | ---: |
+| Check | 9,413,522 | 5,316,926 | 6,335,954 | 2,632,348 |
+| + Download | 9,537,538 | 5,384,839 | 6,419,938 | 2,667,390 |
+| + DownloadAuthenticated | 9,589,570 | 5,418,670 | 6,453,314 | 2,683,380 |
+
+The last step added 15,990 compressed stripped bytes in this consumer.
+These are not measurements of a published application.
 
 ## Not shipped
 
-UPDATE-002's verified download is in development; install and activation
+UPDATE-002 includes integrity-only and authenticated downloads. Installation and activation
 remain out of scope. UPDATE-003 is planned, without a release target.
 
-Windows support for `Download` is deferred to a separate increment. Validate
+Windows support for both download operations is deferred to a separate increment. Validate
 private file access with SkeleLab before enabling it. `Check` is unaffected.
 
 ## Proposed directions

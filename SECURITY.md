@@ -6,16 +6,18 @@
 | --- | --- |
 | Discovery (`Check`, v0.1.0) | Matches an uploaded asset by name in public GitHub metadata for upgrades. It does not fetch artifact bytes. |
 | Integrity (`Download`, unreleased) | Checks exact size and SHA-256 against `SHA256SUMS` from the same release. It returns a private temporary file, not an installed update. |
-| Authenticity | Does not verify signatures, publisher identity or provenance. |
+| Authenticity (`DownloadAuthenticated`, unreleased) | Requires a valid signature by the pinned product key over the manifest and an exact authenticated release identity. |
 | Installation and recovery | Does not extract, execute, install, activate, back up or roll back anything. |
 
-An attacker who can replace both uploads can provide a matching digest.
+With `Download` alone, replacing both uploads allows a matching digest.
 A matching name or checksum does not authorize installation or execution.
 Consumers must independently establish trust before using an artifact.
 
 Treat tags and asset names as untrusted data, not shell commands or filesystem
 paths. [Request and download limits](README.md#download-and-verify-an-artifact-unreleased)
 bound resource use, not the trustworthiness of a release.
+
+Both download operations share the following restrictions.
 
 On Windows, `Download` refuses to start: inherited permissions on a shared
 temporary directory may allow other accounts to change a verified file.
@@ -35,6 +37,29 @@ or other access controls do not let untrusted users access the file or
 replace any path component. Before returning, `Download` checks that the
 path still names the file it wrote; it does not remove a detected replacement.
 Keep the path in a trusted location until you are done with the file.
+
+## Establish and maintain trust
+
+- Bootstrap the consumer through a trusted distribution channel. Pin a separate
+  Minisign Ed25519 public key for each product, verified independently of the
+  release host. A key downloaded alongside the artifact is not a trust anchor.
+  Keep signing secrets away from repositories, build agents and AI tools.
+- For planned rotation, ship a bridge consumer authenticated by the old key
+  that pins the new key for subsequent releases. Keep the bridge available
+  and provide independent instructions for clients that miss it. Each call
+  verifies exactly one key; no automatic key discovery or revocation occurs.
+- For loss without compromise, restore a protected offline backup or distribute
+  a new pin independently. For suspected compromise, stop signing, investigate,
+  notify users independently and rebootstrap through an unaffected channel.
+  Do not rely on the compromised key to authorize its replacement. Previously
+  updated machines may require separate remediation.
+
+Authentication does not establish build provenance or absence of malicious
+code. A compromised build can still be signed. A valid older release can be
+replayed, and newer releases can be hidden. Neither download enforces freshness,
+expiry or a minimum version. Apply a local upgrade policy before use and
+protect or recheck the file after handoff. The authenticated result describes
+the download, not future contents at that path. No installation is authorized.
 
 ## Reporting a vulnerability
 

@@ -1,5 +1,5 @@
-// Package skeleupdate discovers stable GitHub releases without downloading
-// or authenticating their artifacts.
+// Package skeleupdate discovers stable GitHub releases and downloads artifacts
+// with integrity checks or explicit publisher authentication.
 package skeleupdate
 
 import (

@@ -37,10 +37,28 @@ func Download(ctx context.Context, cfg DownloadConfig) (DownloadedArtifact, erro
 }
 
 func download(ctx context.Context, cfg DownloadConfig, transport http.RoundTripper, tempDir string) (DownloadedArtifact, error) {
-	return downloadWithTempSetup(ctx, cfg, transport, func() (string, error) { return protectedTempDir(tempDir) }, os.CreateTemp)
+	return downloadWithTempSetup(ctx, cfg, lookupManifest, transport, func() (string, error) { return protectedTempDir(tempDir) }, os.CreateTemp)
 }
 
-func downloadWithTempSetup(ctx context.Context, cfg DownloadConfig, transport http.RoundTripper, resolveDir func() (string, error), createFile func(string, string) (*os.File, error)) (result DownloadedArtifact, err error) {
+type manifestLookup func(context.Context, *github.AssetClient, DownloadConfig) (github.ReleaseAsset, []byte, error)
+
+func lookupManifest(ctx context.Context, client *github.AssetClient, cfg DownloadConfig) (github.ReleaseAsset, []byte, error) {
+	assets, err := client.Lookup(ctx, cfg.Owner, cfg.Repository, cfg.Tag, cfg.AssetName)
+	if err != nil {
+		return github.ReleaseAsset{}, nil, downloadError(err)
+	}
+	return readManifest(ctx, client, cfg, assets)
+}
+
+func readManifest(ctx context.Context, client *github.AssetClient, cfg DownloadConfig, assets github.ReleaseAssets) (github.ReleaseAsset, []byte, error) {
+	var sums bytes.Buffer
+	if _, err := client.Copy(ctx, cfg.Owner, cfg.Repository, assets.Checksums, &sums, github.MaxChecksumBytes); err != nil {
+		return github.ReleaseAsset{}, nil, fmt.Errorf("read SHA256SUMS: %w", downloadError(err))
+	}
+	return assets.Artifact, sums.Bytes(), nil
+}
+
+func downloadWithTempSetup(ctx context.Context, cfg DownloadConfig, lookup manifestLookup, transport http.RoundTripper, resolveDir func() (string, error), createFile func(string, string) (*os.File, error)) (result DownloadedArtifact, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 
@@ -79,15 +97,11 @@ func downloadWithTempSetup(ctx context.Context, cfg DownloadConfig, transport ht
 	}
 
 	client := github.NewAssetClient(transport, ErrRateLimited)
-	assets, err := client.Lookup(ctx, cfg.Owner, cfg.Repository, cfg.Tag, cfg.AssetName)
+	artifact, sums, err := lookup(ctx, client, cfg)
 	if err != nil {
-		return result, downloadError(err)
+		return result, err
 	}
-	var sums bytes.Buffer
-	if _, err := client.Copy(ctx, cfg.Owner, cfg.Repository, assets.Checksums, &sums, github.MaxChecksumBytes); err != nil {
-		return result, fmt.Errorf("read SHA256SUMS: %w", downloadError(err))
-	}
-	expected, err := parseChecksums(sums.String(), cfg.AssetName)
+	expected, err := parseChecksums(string(sums), cfg.AssetName)
 	if err != nil {
 		return result, err
 	}
@@ -107,7 +121,7 @@ func downloadWithTempSetup(ctx context.Context, cfg DownloadConfig, transport ht
 	}()
 
 	hash := sha256.New()
-	size, err := client.Copy(ctx, cfg.Owner, cfg.Repository, assets.Artifact, io.MultiWriter(file, hash), cfg.MaxBytes)
+	size, err := client.Copy(ctx, cfg.Owner, cfg.Repository, artifact, io.MultiWriter(file, hash), cfg.MaxBytes)
 	digest := hash.Sum(nil)
 	if err != nil {
 		err = downloadError(err)
