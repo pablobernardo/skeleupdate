@@ -92,10 +92,30 @@ change the active installation, or write new installation metadata.
    failure; cleanup errors are reported. The downloader retains its
    cancellation contract for blocked temporary-file setup.
 
-A future Install needs separate evidence before it can activate or recover.
-It needs provenance tying each installed version to its verified release,
-artifact and trusted key; a durable transition that can distinguish the old
-and new active versions after a crash; and an explicit rollback policy that
-can verify any retained target under the applicable trust policy.
-Authenticity alone is not freshness, and the current layout record does not
-establish origin. No schema fields are reserved here.
+## Installation record and inspection
+
+[Inspect](../README.md#inspect-a-managed-installation) reads legacy schema 1
+and canonical schema 2. Schema 2 binds the record to the supplied product,
+home, launcher, and executable. Its confirmed tag, optional previous tag,
+and optional pending tag describe intent; the exact `current` link is the
+effective selection. An initial pending record has no confirmed tag. A
+pending update can be observed before publication, after publication but
+before switching `current`, or after switching but before confirmation.
+Only initial publication permits a missing launcher. If the launcher is
+absent and inspection cannot read or validate the record as initial
+publication, the occupied home is inconsistent. An exact launcher does not
+suppress record read errors. Inspection does not adopt staging or
+reconcile these states.
+
+Schema 2 carries no key, hash, or evidence path. A future Install and
+Recover will use a fixed private subdirectory of each retained version for
+offline evidence. Before authorizing a version they must independently bind
+the trusted consumer policy (product, repository, tag, platform, artifact,
+and authorized key) to the signed manifest, the exact distributed archive,
+and the effective installed bytes. The manifest authenticates the archive,
+not the extracted files directly. Inspect neither reads that evidence nor
+authorizes action. Missing or contradictory evidence must block a later
+mutation even when the layout is structurally coherent. A future explicit
+rollback must verify the retained target under the applicable trusted
+policy. Authenticity alone is not freshness, and crash recovery is not
+explicit rollback.

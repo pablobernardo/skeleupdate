@@ -47,7 +47,9 @@ func TestInspect(t *testing.T) {
 		{"linked state directory", activeRecord, "state link", su.Inconsistent},
 		{"linked record", activeRecord, "record link", su.Inconsistent},
 		{"FIFO record", activeRecord, "fifo", su.Inconsistent},
-		{"wrong schema", strings.Replace(activeRecord, `"schema":1`, `"schema":2`, 1), "", su.Inconsistent},
+		{"unsupported schema", strings.Replace(activeRecord, `"schema":1`, `"schema":3`, 1), "", su.Inconsistent},
+		{"schema 1 cannot retain a previous tag", strings.TrimSuffix(activeRecord, "}") + `,"previous":"v0.9.0"}`, "", su.Inconsistent},
+		{"schema 1 cannot describe an initial transition", `{"schema":1,"product":"demo","active":"","pending":"v1.2.3"}`, "", su.Inconsistent},
 		{"wrong product", strings.Replace(activeRecord, `"demo"`, `"other"`, 1), "", su.Inconsistent},
 		{"unsafe tag", strings.Replace(activeRecord, `"v1.2.3"`, `"../escape"`, 1), "", su.Inconsistent},
 		{"incomplete tag", strings.Replace(activeRecord, `"v1.2.3"`, `"v1.2"`, 1), "incomplete tag", su.Inconsistent},
@@ -307,6 +309,39 @@ func syntheticInstall(t *testing.T, record, change string) su.InspectConfig {
 	}
 	must(os.Symlink(launcherTarget, cfg.Launcher))
 	return cfg
+}
+
+func TestInspectMissingLauncherWithUnreadableRecord(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses Unix mode restrictions")
+	}
+	cfg := syntheticInstall(t, activeRecord, "no launcher")
+	path := filepath.Join(cfg.Home, "state", "installation.json")
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(path, 0600); err != nil {
+			t.Error(err)
+			return
+		}
+		if data, err := os.ReadFile(path); string(data) != activeRecord || err != nil {
+			t.Errorf("record after Inspect = %q, %v; want original record", data, err)
+		}
+	})
+	if _, err := os.ReadFile(path); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("fixture record read = %v; want permission denied", err)
+	}
+
+	if got, err := su.Inspect(cfg); got != su.Inconsistent || err != nil {
+		t.Errorf("Inspect() = %v, %v; want Inconsistent, nil", got, err)
+	}
+	if _, err := os.Lstat(cfg.Launcher); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("launcher after Inspect = %v; want absent", err)
+	}
+	if info, err := os.Lstat(path); err != nil || info.Mode().Perm() != 0 {
+		t.Errorf("record after Inspect = %v, %v; want original mode 000", info, err)
+	}
 }
 
 func TestInspectErrors(t *testing.T) {

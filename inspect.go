@@ -33,11 +33,14 @@ const (
 // Inspect checks the supplied locations without discovery, network, locking or
 // writes. Supply trusted ancestors for the configured paths and keep all
 // directories used as parents, including those within Home, stable during
-// inspection. Inspect is not a concurrent snapshot and does not establish
-// provenance or authorize execution or mutation. Revalidate before any mutation.
+// inspection. Inspect reads legacy schema 1 and bound schema 2 records.
+// It is not a concurrent snapshot, does not verify release evidence, and
+// does not authorize execution or mutation. Revalidate before any mutation.
 //
 // Inspect is supported on macOS and Linux. It returns zero and an error for
 // invalid configuration or inconclusive checks, including unsupported platforms.
+// With an occupied home and no launcher, a record that cannot establish initial
+// publication (including an unreadable record) yields Inconsistent, not an error.
 func Inspect(cfg InspectConfig) (InstallationStatus, error) {
 	if inspectInstallation == nil {
 		return 0, errors.ErrUnsupported
