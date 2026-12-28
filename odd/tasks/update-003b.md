@@ -10,8 +10,8 @@ S5. “Soportar inicialmente el formato de distribución real necesario para Ske
 S6. “Priorizar que la preparación sea un mecanismo interno del futuro Install.” No public API expansion, activation, final install, recovery, rollback or premature schema fields. Preserve v0.2.0 and cross builds. Isolated tests, ephemeral test keys only.
 
 ## Tasks
-T1 S1,S6 — Inspection regression fixes; worker; local fix commit.
-T2 S2,S3,S6 — Trusted private workspace and exclusion; worker; local feature unit(s).
+T1 S1,S6 — Inspection regression fixes landed locally in `cfbcd16`.
+T2 S2,S3,S6 — Internal `withPreparationDir` for existing Managed installs on Darwin ARM64; without the cgo ACL bridge, preparation is unsupported. Require ordinary user execution, trusted stable ancestors, and one writable local APFS volume with ownership enforced (owners-off refused, per SkeleBrand #10722). Do not fix metadata; reject extended ACLs, including inherited and inheritable entries. Hold a nonblocking exclusive Home directory flock through validation, the synchronous callback, and cleanup. The contract excludes hostile same-UID mutation; do not replace Home or move the borrowed workspace. Refuse cleanup of replacements. T4 must finish using staged files before the callback returns; this is not activation or recovery.
 T3 S4,S5,S6 — Authenticated bounded extraction; worker; local feature unit(s).
 T4 S2–S6 — Integrated preparation, failure evidence and design notes; worker; local feature unit.
 
