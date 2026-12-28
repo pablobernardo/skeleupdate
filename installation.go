@@ -3,27 +3,14 @@
 package skeleupdate
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 )
 
-const installationRecordLimit = 4096
-
 var errInstallationLayout = errors.New("skeleupdate: inconsistent installation layout")
-
-type installationRecord struct {
-	Schema  int    `json:"schema"`
-	Product string `json:"product"`
-	Active  string `json:"active"`
-	Pending string `json:"pending,omitempty"`
-}
 
 func init() { inspectInstallation = inspectLocalInstallation }
 
@@ -50,18 +37,28 @@ func classifyInstallation(cfg InspectConfig) (InstallationStatus, error) {
 	if home == nil && launcher == nil {
 		return Absent, nil
 	}
-	if home == nil || launcher == nil || launcher.Mode()&os.ModeSymlink == 0 {
+	if home == nil {
 		return Inconsistent, nil
 	}
-	launcherTarget, err := os.Readlink(cfg.Launcher)
-	if err != nil {
-		return 0, err
-	}
-	if launcherTarget != filepath.Join(cfg.Home, "current", cfg.Executable) {
-		return Inconsistent, nil
+	if launcher != nil {
+		if launcher.Mode()&os.ModeSymlink == 0 {
+			return Inconsistent, nil
+		}
+		launcherTarget, err := os.Readlink(cfg.Launcher)
+		if err != nil {
+			return 0, err
+		}
+		if launcherTarget != filepath.Join(cfg.Home, "current", cfg.Executable) {
+			return Inconsistent, nil
+		}
 	}
 
-	state, err := readInstallationRecord(cfg)
+	state, err := readInspectionRecord(cfg)
+	// A missing launcher is inconsistent unless the record establishes an
+	// initial publication. An unreadable record cannot establish one.
+	if launcher == nil && (err != nil || state.Active != "") {
+		return Inconsistent, nil
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -73,21 +70,28 @@ func classifyInstallation(cfg InspectConfig) (InstallationStatus, error) {
 	if err != nil {
 		return 0, err
 	}
-	if target != filepath.Join("versions", state.Active) &&
-		(state.Pending == "" || target != filepath.Join("versions", state.Pending)) {
+	activeCurrent := state.Active != "" && target == filepath.Join("versions", state.Active)
+	pendingCurrent := state.Pending != "" && target == filepath.Join("versions", state.Pending)
+	if !activeCurrent && !pendingCurrent {
 		return Inconsistent, nil
 	}
 	versions := filepath.Join(cfg.Home, "versions")
 	if _, err := installationEntry(versions, os.ModeDir); err != nil {
 		return 0, err
 	}
-	if err := inspectVersion(versions, state.Active, cfg.Executable); err != nil {
-		return 0, err
+	for _, tag := range []string{state.Active, state.Previous} {
+		if tag != "" {
+			if err := inspectVersion(versions, tag, cfg.Executable, false); err != nil {
+				return 0, err
+			}
+		}
 	}
 	if state.Pending == "" {
 		return Managed, nil
 	}
-	if err := inspectVersion(versions, state.Pending, cfg.Executable); err != nil {
+	// A schema 2 update records intent before publishing the version. An
+	// occupied but invalid version is not equivalent to an absent version.
+	if err := inspectVersion(versions, state.Pending, cfg.Executable, state.Schema == 2 && activeCurrent); err != nil {
 		return 0, err
 	}
 	return RecoveryRequired, nil
@@ -223,58 +227,24 @@ func installationEntry(path string, kind os.FileMode) (os.FileInfo, error) {
 	return info, err
 }
 
-func inspectVersion(versions, tag, executable string) error {
+func inspectVersion(versions, tag, executable string, allowAbsent bool) error {
 	dir := filepath.Join(versions, tag)
-	if _, err := installationEntry(dir, os.ModeDir); err != nil {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		if allowAbsent {
+			return nil
+		}
+		return errInstallationLayout
+	}
+	if err != nil {
 		return err
 	}
-	info, err := installationEntry(filepath.Join(dir, executable), 0)
+	if !info.IsDir() {
+		return errInstallationLayout
+	}
+	info, err = installationEntry(filepath.Join(dir, executable), 0)
 	if err == nil && info.Mode().Perm()&0111 == 0 {
 		return errInstallationLayout
 	}
 	return err
-}
-
-func readInstallationRecord(cfg InspectConfig) (installationRecord, error) {
-	var state installationRecord
-	dir := filepath.Join(cfg.Home, "state")
-	if _, err := installationEntry(dir, os.ModeDir); err != nil {
-		return state, err
-	}
-	path := filepath.Join(dir, "installation.json")
-	info, err := installationEntry(path, 0)
-	if err != nil {
-		return state, err
-	}
-	// Do not follow a replacement symlink or wait for a FIFO writer.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return state, err
-	}
-	opened, err := f.Stat()
-	if err == nil && (!opened.Mode().IsRegular() || !os.SameFile(opened, info)) {
-		err = fmt.Errorf("skeleupdate: installation record changed during inspection: %q", path)
-	}
-	var data []byte
-	if err == nil {
-		data, err = io.ReadAll(io.LimitReader(f, installationRecordLimit+1))
-	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		return state, err
-	}
-	if len(data) > installationRecordLimit || json.Unmarshal(data, &state) != nil ||
-		state.Schema != 1 || state.Product != cfg.Product || !installationTag(state.Active) ||
-		state.Pending != "" && (!installationTag(state.Pending) || strings.EqualFold(state.Active, state.Pending)) {
-		return state, errInstallationLayout
-	}
-	// Reject alternative spellings, unknown or duplicate keys, and null fields.
-	canonical, _ := json.Marshal(state) // Only strings and an integer.
-	if !bytes.Equal(data, canonical) {
-		return state, errInstallationLayout
-	}
-	return state, nil
-}
-
-func installationTag(tag string) bool {
-	return len(tag) <= 255 && fullVersion(tag) != ""
 }

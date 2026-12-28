@@ -226,35 +226,61 @@ absolute paths. This API is not in v0.2.0.
 | --- | --- |
 | `Absent` | Neither home nor launcher exists. |
 | `Managed` | The registered active version and both links agree. |
-| `RecoveryRequired` | Both versions in a registered pending transition are present; `current` names either side. |
+| `RecoveryRequired` | The record and layout match a pending transition described below. |
 | `Inconsistent` | An occupied location contradicts the expected layout, including an unregistered home or launcher. |
 
 An inconclusive check returns zero and an error, never `Absent`. Invalid
 input matches `ErrInvalidConfig`; unsupported platforms return
 `errors.ErrUnsupported`. Handle filesystem errors such as permission denial.
+With an occupied home and no launcher, inspection returns `Inconsistent`
+without an error unless the record establishes initial publication. An
+unreadable record cannot establish it; with an exact launcher, the same
+record read failure returns zero and the error.
 
-`Home/state/installation.json` is limited to 4096 bytes. Use compact JSON in
-this exact field order, with no trailing newline. The `pending` field is
-omitted when there is no transition:
+`Home/state/installation.json` is limited to 4096 bytes. Schema 2 uses
+compact JSON in this exact field order, with no trailing newline:
 
 ```json
-{"schema":1,"product":"demo","active":"v1.2.3","pending":"v2.0.0"}
+{"schema":2,"product":"demo","home":"/opt/demo","launcher":"/usr/local/bin/demo","executable":"demo","active":"v1.2.3","previous":"v1.1.0","pending":"v2.0.0"}
 ```
 
-The product must match the configured token. Tags are full SemVer with an
-optional leading `v`, at most 255 bytes. Pending and active tags must differ
-ignoring case. Each registered version needs a regular file with an execute
-bit at `Home/versions/<tag>/<executable>`. The relative `current` target must
-be exactly `versions/<tag>`; the launcher target must be exactly the absolute
-`Home/current/<executable>` path. Inspection checks the link text without
-following those links and rejects symlinks in the managed layout's directories.
+`product`, `home`, `launcher`, and `executable` must match the supplied
+configuration exactly. The paths bind the record to the configured locations,
+not to filesystem identities or a trust policy. `active` is the confirmed tag.
+Omit `previous` if there is no retained version, and omit `pending` if there
+is no transition. Initial publication uses `"active":""`, no `previous`,
+and a `pending` tag. Nonempty tags are full SemVer with an optional leading
+`v`, at most 255 bytes, and must be distinct ignoring case.
+
+Each present registered version needs a regular file with an execute bit at
+`Home/versions/<tag>/<executable>`. A named active or previous version must
+exist. The relative `current` target must be exactly `versions/<tag>`, and
+the launcher, when present, must point to the exact absolute
+`Home/current/<executable>` path. Inspection checks link text without following
+those links and rejects symlinks in the managed layout's directories.
+
+| Schema 2 record | Effective `current` | Pending version | Launcher | Status |
+| --- | --- | --- | --- | --- |
+| Confirmed, no pending | Active | Not applicable | Exact | `Managed` |
+| Initial pending, no confirmed tag | Pending | Present | Absent or exact | `RecoveryRequired` |
+| Update pending | Active | Absent or present | Exact | `RecoveryRequired` |
+| Update pending | Pending | Present | Exact | `RecoveryRequired` |
+
+An occupied but invalid pending directory is not absent. Unregistered
+versions do not establish an installation or a pending transition.
+
+Legacy schema 1 remains readable for inspection. Its exact field order is
+`schema`, `product`, `active`, and optional `pending`. It has no path
+binding or previous tag, requires the exact launcher and a nonempty active
+tag, and requires both versions to be present in a pending transition.
 
 Supply trusted ancestors for both configured paths. Keep all parent
 directories stable during inspection, including those inside home.
 Inspection does not lock or take a concurrent snapshot. It does not
-write, repair, discover, or use the network. A recognized layout is not proof
-of provenance or permission to run, activate, or mutate it. Revalidate before
-any later mutation.
+write, repair, discover, or use the network. It does not read or verify
+offline release evidence. A recognized layout is not proof of provenance or
+permission to run, activate, or mutate it. Revalidate before any later
+mutation.
 
 ## Build policy for consumers
 
