@@ -28,6 +28,12 @@ compressed package went from 7,188,107 to 3,581,244 bytes with `-s -w`.
 These figures are specific to those builds and do not predict size on other
 targets, with another toolchain, or with an already-linked HTTP stack.
 
+## v0.2.0 scope
+
+UPDATE-002 adds mandatory SHA-256 checks to both download paths. Consumers
+choose `Download` for integrity or `DownloadAuthenticated` to also require
+Minisign authentication. See [releases](https://github.com/pablobernardo/skeleupdate/releases) for availability.
+
 ### UPDATE-002 size comparison
 
 Equivalent temporary Go 1.27.5 darwin/arm64 consumers at `417c8ca`, CGO off,
@@ -44,7 +50,7 @@ These are not measurements of a published application.
 
 ## Not shipped
 
-UPDATE-002 includes integrity-only and authenticated downloads. Installation and activation
+Installation and activation
 remain out of scope. UPDATE-003 is planned, without a release target.
 
 Windows support for both download operations is deferred to a separate increment. Validate

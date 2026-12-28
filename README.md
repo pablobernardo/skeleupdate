@@ -7,19 +7,23 @@
 
 SkeleUpdate is a Go library that compares an installed version with the
 highest stable release of a public GitHub repository. For an upgrade, it
-checks that the exact asset you expect is listed as uploaded. The optional
-`Download` API in the development version verifies the bytes for an exact tag.
-Use [DownloadAuthenticated](#authenticate-a-release-unreleased) to also verify
-a product signing key and release identity. No operation installs anything.
+checks that the exact asset you expect is listed as uploaded. Choose a download policy for v0.2.0:
+
+- `Download` requires SHA-256 integrity, not publisher authentication.
+- [DownloadAuthenticated](#authenticate-a-release) requires both SHA-256
+  integrity and Minisign authentication. It never falls back to `Download`.
+
+Neither operation installs or executes the file.
 
 [Documentation](docs/README.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## Install
 
-Use Go 1.27.5 or later. From your Go module, install the published release:
+Use Go 1.27.5 or later. Check [GitHub Releases](https://github.com/pablobernardo/skeleupdate/releases)
+for availability. To select the version documented here:
 
 ```sh
-go get github.com/pablobernardo/skeleupdate@v0.1.0
+go get github.com/pablobernardo/skeleupdate@v0.2.0
 ```
 
 ## Check for an update
@@ -105,7 +109,7 @@ and invalid responses. A failed check does not mean you are up to date.
   deadline across at most five pages of 100 releases, each at most 2 MiB.
   Redirects and inconclusive pagination at the limit are errors.
 
-## Download and verify an artifact (unreleased)
+## Download and verify an artifact
 
 After a successful `Check` reports `UpdateAvailable`, pass its **original** tag
 and asset name to `Download` for the same repository. `Download` looks up
@@ -163,7 +167,7 @@ cancellation.
 Also handle network, response and filesystem failures. A matching checksum
 [does not authenticate the publisher or authorize use](SECURITY.md).
 
-## Authenticate a release (unreleased)
+## Authenticate a release
 
 Use `DownloadAuthenticated` when you need publisher authentication. It adds
 a detached signature to the existing download contract. No runtime CLI is
