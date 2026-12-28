@@ -435,13 +435,16 @@ GOPROXY=off go test -race ./...
 The [CI workflow](.github/workflows/ci.yml) runs the existing Ubuntu checks
 and uses a native macOS ARM64 runner to verify ACLs, APFS preparation,
 extraction and Mach-O validation with cgo, including a race run. It checks
-explicit PASS markers for public installation, crash recovery and the
-post-confirmation cleanup error. It also builds and tests without cgo and
-requires PASS markers for unsupported preparation and installation.
+explicit PASS markers for public installation, crash recovery, the
+post-confirmation cleanup error, and rollback lifecycle, contention and
+refusal cases. It also builds and tests without cgo and requires PASS
+markers for unsupported preparation and installation.
 
 Crash tests kill the Go test subprocess at controlled boundaries on APFS,
-check cross-process exclusion and run Recover twice without network access.
-They do not interrupt individual filesystem calls or simulate power loss.
+including within public Install before version publication and within public
+Rollback before confirmation. They check cross-process exclusion and run
+Recover twice without network access. They do not interrupt individual
+filesystem calls or simulate power loss.
 CI uses synthetic fixtures, not real installs or live release checks.
 Validate consumer layouts and target volumes locally or in SkeleLab,
 including APFS with ownership disabled and, before enabling Windows

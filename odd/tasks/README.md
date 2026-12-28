@@ -13,7 +13,7 @@
 | [UPDATE-003B](update-003b.md) | Private preparation of authenticated versions | Integrated in [#10](https://github.com/pablobernardo/skeleupdate/pull/10) and [#11](https://github.com/pablobernardo/skeleupdate/pull/11) |
 | [UPDATE-CI-001](update-ci-001.md) | Native macOS ARM64 CI with and without cgo | Integrated in [#12](https://github.com/pablobernardo/skeleupdate/pull/12) |
 | [UPDATE-003C](update-003c.md) | Initial installation, activation and recovery | Merged in [#13](https://github.com/pablobernardo/skeleupdate/pull/13)–[#16](https://github.com/pablobernardo/skeleupdate/pull/16) |
-| [UPDATE-003D](update-003d.md) | Explicit rollback and version inspection | In progress |
+| [UPDATE-003D](update-003d.md) | Explicit rollback, version inspection, and native crash and contention coverage | In progress |
 
 [PR #1](https://github.com/pablobernardo/skeleupdate/pull/1) integrated the package layout before the
 [v0.1.0 release](../../CHANGELOG.md). External module consumption passed.

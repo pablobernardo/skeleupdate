@@ -3,12 +3,15 @@
 package skeleupdate
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"syscall"
 	"testing"
+	"time"
 
 	"aead.dev/minisign"
 )
@@ -78,56 +81,77 @@ func TestRollbackExchange(t *testing.T) {
 	}
 }
 
-func TestRollbackRecovery(t *testing.T) {
-	for _, boundary := range []string{"before switch", "after switch", "ambiguous current"} {
-		t.Run(boundary, func(t *testing.T) {
-			cfg, requests := installFixture(t, "", rollbackFirst, rollbackSecond, rollbackThird)
-			ctx := t.Context()
-			mustWorkspace(t, Install(ctx, cfg, rollbackFirst))
-			mustWorkspace(t, Install(ctx, cfg, rollbackSecond))
-			if boundary == "ambiguous current" {
-				stageRollbackIntent(t, cfg, rollbackThird)
-				assertRollbackRefused(t, cfg, errInstallationLayout, func() error { return Recover(ctx, cfg) })
-				assertRollbackRefused(t, cfg, errInstallationLayout, func() error {
-					return rollback(ctx, cfg, rollbackSecond, rollbackFirst)
-				})
-				return
-			}
-			currentTag := rollbackSecond
-			if boundary == "after switch" {
-				currentTag = rollbackFirst
-			}
-			stageRollbackIntent(t, cfg, currentTag)
-			info, err := InspectInstallation(cfg.InspectConfig)
-			want := InstallationInfo{Status: RecoveryRequired, ActiveTag: rollbackSecond, PreviousTag: rollbackFirst}
-			if err != nil || info != want {
-				t.Fatalf("InspectInstallation = %+v, %v; want %+v", info, err, want)
-			}
-			assertRollbackRefused(t, cfg, errInstallationLayout, func() error { return Install(ctx, cfg, rollbackThird) })
-			assertRollbackRefused(t, cfg, ErrRollbackUnavailable, func() error {
-				return rollback(ctx, cfg, rollbackSecond, rollbackFirst)
-			})
-			if got := requests.Load(); got != 8 {
-				t.Fatalf("rejected Install or rollback attempted a download: %d requests; want 8", got)
-			}
-			denyInstallNetwork(t)
-			checkRollbackEvidenceFailures(t, cfg, func(cfg InstallConfig) error { return Recover(ctx, cfg) })
+func TestRollbackConcurrentPair(t *testing.T) {
+	cfg, requests := installFixture(t, "", rollbackFirst, rollbackSecond)
+	mustWorkspace(t, Install(t.Context(), cfg, rollbackFirst))
+	mustWorkspace(t, Install(t.Context(), cfg, rollbackSecond))
+	denyInstallNetwork(t)
+	root := filepath.Dir(cfg.Home)
+	before := snapshotEvidenceFixture(t, root)
+	launcher, err := os.Lstat(cfg.Launcher)
+	mustWorkspace(t, err)
 
-			root := filepath.Dir(cfg.Home)
-			before := snapshotEvidenceFixture(t, root)
-			current := filepath.Join(cfg.Home, "current")
-			link, err := os.Lstat(current)
-			mustWorkspace(t, err)
-			mustWorkspace(t, Recover(ctx, cfg))
-			previous := rollbackFirst
-			if currentTag == rollbackFirst {
-				previous = rollbackSecond
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	winner := cfg
+	pause := true
+	winner.AssetName = func(tag, platform string) string {
+		// The winner reaches installed evidence selection under both locks.
+		if pause {
+			pause = false
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
 			}
-			assertRollbackConfirmed(t, cfg, before, currentTag, previous)
-			assertActivationLinkIdentity(t, current, link, true)
-			assertRollbackRefused(t, cfg, nil, func() error { return Recover(ctx, cfg) })
-		})
+		}
+		return cfg.AssetName(tag, platform)
 	}
+	var winnerErr error
+	go func() {
+		defer close(done)
+		winnerErr = Rollback(ctx, winner, rollbackSecond, rollbackFirst)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	select {
+	case <-entered:
+	case <-done:
+		t.Fatalf("first Rollback returned before checking evidence: %v", winnerErr)
+	case <-ctx.Done():
+		t.Fatal("first Rollback did not reach evidence selection")
+	}
+	assertPublicationLocked(t, root)
+	assertPublicationLocked(t, cfg.Home)
+	if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+		t.Fatal("rollback mutated the installation before verifying both proofs")
+	}
+	samePair := func() error { return Rollback(ctx, cfg, rollbackSecond, rollbackFirst) }
+	assertRollbackRefused(t, cfg, syscall.EWOULDBLOCK, samePair)
+	close(release)
+	<-done
+	mustWorkspace(t, winnerErr)
+	assertRollbackConfirmed(t, cfg, before, rollbackFirst, rollbackSecond)
+	assertActivationLinkIdentity(t, cfg.Launcher, launcher, true)
+	assertRollbackRefused(t, cfg, ErrRollbackUnavailable, samePair)
+	if got := requests.Load(); got != 8 {
+		t.Errorf("fixture requests = %d; want 8 setup requests", got)
+	}
+}
+
+func TestRollbackRejectsAmbiguousCurrent(t *testing.T) {
+	cfg, _ := installFixture(t, "", rollbackFirst, rollbackSecond)
+	ctx := t.Context()
+	mustWorkspace(t, Install(ctx, cfg, rollbackFirst))
+	mustWorkspace(t, Install(ctx, cfg, rollbackSecond))
+	stageRollbackIntent(t, cfg, rollbackThird)
+	denyInstallNetwork(t)
+	assertRollbackRefused(t, cfg, errInstallationLayout, func() error { return Recover(ctx, cfg) })
+	assertRollbackRefused(t, cfg, errInstallationLayout, func() error {
+		return Rollback(ctx, cfg, rollbackSecond, rollbackFirst)
+	})
 }
 
 func TestInstallRejectsRollbackIntentBeforeProof(t *testing.T) {

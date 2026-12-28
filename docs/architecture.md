@@ -203,8 +203,14 @@ or failed verification leaves the state untouched.
 On APFS, the crash tests stop and kill the test binary while it holds real
 installation locks. They check contention from the parent and then use
 public Recover twice to check reconciliation and preservation, including
-private staging and user data. The tests stop at controlled boundaries,
-including after confirmation but before retirement. A separate filesystem
+private staging, retained evidence and user data. The tests interrupt public
+Install after staging and after synced update intent, both before publishing
+the version. They interrupt public Rollback after synced intent and after
+atomically replacing `current`, before confirmation. A separate concurrency
+test holds one public Rollback inside evidence selection: an overlapping
+request for the same pair cannot acquire the lock, and after the exchange
+its retry is stale. Existing crash cases include the window after confirmation
+but before retirement. A separate filesystem
 fixture checks a failed retirement, not an interruption mid-unlink. This
 is not proof of persistence after power loss, a kernel crash, or a storage
 failure, nor does it test every point inside a filesystem call.

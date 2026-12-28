@@ -133,10 +133,23 @@ func (tx *lockedInstallation) checkEnrollmentNames(scratch string) error {
 	return os.Remove(probe)
 }
 
+// Set only in the isolated crash-test child. Both observations are under lock
+// after staging is synced and before the version is published.
+var observeUpdatePublication func(intentSynced bool)
+
 func (tx *lockedInstallation) publishUpdate(ctx context.Context, record installationRecord, policy preparedVersionPolicy, transport http.RoundTripper) error {
 	record.Pending = policy.release.Tag
 	return stageInstallationVersion(ctx, tx.home, tx.device, policy, transport, func() error {
-		return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record)
+		if observeUpdatePublication != nil {
+			observeUpdatePublication(false)
+		}
+		if err := writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record); err != nil {
+			return err
+		}
+		if observeUpdatePublication != nil {
+			observeUpdatePublication(true)
+		}
+		return nil
 	})
 }
 
