@@ -239,7 +239,7 @@ func TestDownloadDeadlineDuringTempSetup(t *testing.T) {
 				var got DownloadedArtifact
 				var err error
 				go func() {
-					got, err = downloadWithTempSetup(ctx, f.cfg, transport, func() (string, error) {
+					got, err = downloadWithTempSetup(ctx, f.cfg, lookupManifest, transport, func() (string, error) {
 						if stage == "validation" {
 							pause()
 						}

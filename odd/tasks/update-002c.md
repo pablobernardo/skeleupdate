@@ -9,7 +9,7 @@ S4. Validate an external temporary consumer, measure equivalent builds and docum
 
 ## Tasks
 T1 S1 — Internal verifier, qualification and fixtures. 713e4cb.
-T2 S2 — Bounded signed material acquisition. Local, pending.
+T2 S2 — Bounded signed material acquisition. 0bb5cdf.
 T3 S3 — Public operation and identity policy. Local, pending.
 T4 S4 — Consumer validation, measurements and guidance. Local, pending.
 
