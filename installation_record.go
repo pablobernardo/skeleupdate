@@ -25,6 +25,7 @@ type installationRecord struct {
 	Active     string `json:"active"`
 	Previous   string `json:"previous,omitempty"`
 	Pending    string `json:"pending,omitempty"`
+	Rollback   bool   `json:"rollback,omitempty"`
 }
 
 // The existing private preparation path still accepts only its legacy format.
@@ -68,7 +69,7 @@ func readInspectionRecord(cfg InspectConfig) (installationRecord, error) {
 		return state, errInstallationLayout
 	}
 	// Reject alternative spellings, unknown or duplicate keys, and null fields.
-	canonical, _ := json.Marshal(state) // Only strings and an integer.
+	canonical, _ := json.Marshal(state) // All fields have scalar JSON types.
 	if !bytes.Equal(data, canonical) {
 		return state, errInstallationLayout
 	}
@@ -84,9 +85,12 @@ func (state installationRecord) validFor(cfg InspectConfig) bool {
 	switch state.Schema {
 	case 1:
 		return state.Home == "" && state.Launcher == "" && state.Executable == "" &&
-			state.Previous == "" && installationTag(state.Active)
+			state.Previous == "" && !state.Rollback && installationTag(state.Active)
 	case 2:
 		if state.Home != cfg.Home || state.Launcher != cfg.Launcher || state.Executable != cfg.Executable {
+			return false
+		}
+		if state.Rollback && (state.Active == "" || state.Previous == "" || state.Pending != "") {
 			return false
 		}
 		if state.Active == "" {

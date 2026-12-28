@@ -48,6 +48,7 @@ func TestInspect(t *testing.T) {
 		{"linked record", activeRecord, "record link", su.Inconsistent},
 		{"FIFO record", activeRecord, "fifo", su.Inconsistent},
 		{"unsupported schema", strings.Replace(activeRecord, `"schema":1`, `"schema":3`, 1), "", su.Inconsistent},
+		{"schema 1 cannot record rollback intent", strings.TrimSuffix(activeRecord, "}") + `,"rollback":true}`, "", su.Inconsistent},
 		{"schema 1 cannot retain a previous tag", strings.TrimSuffix(activeRecord, "}") + `,"previous":"v0.9.0"}`, "", su.Inconsistent},
 		{"schema 1 cannot describe an initial transition", `{"schema":1,"product":"demo","active":"","pending":"v1.2.3"}`, "", su.Inconsistent},
 		{"wrong product", strings.Replace(activeRecord, `"demo"`, `"other"`, 1), "", su.Inconsistent},
@@ -65,6 +66,13 @@ func TestInspect(t *testing.T) {
 			got, err := su.Inspect(cfg)
 			if err != nil || got != tt.want {
 				t.Fatalf("Inspect() = %v, %v; want %v, nil", got, err, tt.want)
+			}
+			wantInfo := su.InstallationInfo{Status: tt.want}
+			if tt.want == su.Managed || tt.want == su.RecoveryRequired {
+				wantInfo.ActiveTag = "v1.2.3"
+			}
+			if info, err := su.InspectInstallation(cfg); info != wantInfo || err != nil {
+				t.Errorf("InspectInstallation() = %+v, %v; want %+v, nil", info, err, wantInfo)
 			}
 			if got == su.Managed || got == su.RecoveryRequired || tt.change == "linked descendant alias" || tt.change == "incomplete tag" {
 				data, err := os.ReadFile(filepath.Join(cfg.Home, "state", "installation.json"))
@@ -397,6 +405,9 @@ func TestInspectErrors(t *testing.T) {
 			got, err := su.Inspect(cfg)
 			if got != 0 || !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Inspect() = %v, %v; want zero status and %v", got, err, tt.wantErr)
+			}
+			if info, err := su.InspectInstallation(cfg); info != (su.InstallationInfo{}) || !errors.Is(err, tt.wantErr) {
+				t.Errorf("InspectInstallation() = %+v, %v; want zero result and %v", info, err, tt.wantErr)
 			}
 		})
 	}

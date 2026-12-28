@@ -52,7 +52,11 @@ func TestInspectSchema2Transitions(t *testing.T) {
 				}
 			}
 			cfg := schema2Layout(t, tt.published, tt.current, tt.launcher, tt.change)
-			assertSchema2Inspection(t, cfg, bindRecord(record, cfg), tt.want)
+			want := su.InstallationInfo{Status: tt.want}
+			if tt.want == su.Managed || tt.want == su.RecoveryRequired {
+				want.ActiveTag, want.PreviousTag = tt.active, tt.previous
+			}
+			assertSchema2Inspection(t, cfg, bindRecord(record, cfg), want)
 		})
 	}
 }
@@ -89,7 +93,7 @@ func TestInspectSchema2Record(t *testing.T) {
 			}
 			cfg := schema2Layout(t, published, "v1.2.3", "", "")
 			record := strings.Replace(boundRecord, tt.old, tt.replacement, 1)
-			assertSchema2Inspection(t, cfg, bindRecord(record, cfg), su.Inconsistent)
+			assertSchema2Inspection(t, cfg, bindRecord(record, cfg), su.InstallationInfo{Status: su.Inconsistent})
 		})
 	}
 }
@@ -107,7 +111,11 @@ func TestInspectSchema2RecordLimit(t *testing.T) {
 			cfg := schema2Layout(t, "A", "v1.2.3", "", "")
 			record := bindRecord(boundRecord, cfg)
 			cfg.Product = strings.Repeat("x", tt.size-len(record)+len(cfg.Product))
-			assertSchema2Inspection(t, cfg, strings.Replace(record, `"product":"demo"`, `"product":"`+cfg.Product+`"`, 1), tt.want)
+			want := su.InstallationInfo{Status: tt.want}
+			if tt.want == su.Managed {
+				want.ActiveTag = "v1.2.3"
+			}
+			assertSchema2Inspection(t, cfg, strings.Replace(record, `"product":"demo"`, `"product":"`+cfg.Product+`"`, 1), want)
 		})
 	}
 }
@@ -156,15 +164,18 @@ func schema2Layout(t *testing.T, published, current, launcher, change string) su
 	return cfg
 }
 
-func assertSchema2Inspection(t *testing.T, cfg su.InspectConfig, record string, want su.InstallationStatus) {
+func assertSchema2Inspection(t *testing.T, cfg su.InspectConfig, record string, want su.InstallationInfo) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(cfg.Home, "state", "installation.json"), []byte(record), 0600); err != nil {
 		t.Fatal(err)
 	}
 	root := filepath.Dir(cfg.Home)
 	before := inspectTree(t, root)
-	if got, err := su.Inspect(cfg); got != want || err != nil {
-		t.Errorf("Inspect() = %v, %v; want %v, nil", got, err, want)
+	if got, err := su.Inspect(cfg); got != want.Status || err != nil {
+		t.Errorf("Inspect() = %v, %v; want %v, nil", got, err, want.Status)
+	}
+	if got, err := su.InspectInstallation(cfg); got != want || err != nil {
+		t.Errorf("InspectInstallation() = %+v, %v; want %+v, nil", got, err, want)
 	}
 	if after := inspectTree(t, root); !reflect.DeepEqual(before, after) {
 		t.Errorf("Inspect changed tree: before = %v; after = %v", before, after)

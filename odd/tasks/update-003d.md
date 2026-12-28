@@ -1,0 +1,160 @@
+# UPDATE-003D — Explicit rollback and version inspection
+Base 3505646 · macOS ARM64 · local only
+
+## Specs
+
+S1. “Reutiliza la inspección existente, conserva la
+compatibilidad y evita duplicar validaciones.” “La información consultada será descriptiva.”
+S2. “Comprueba la compatibilidad del esquema 2 y el
+rechazo seguro de estados de transición que una
+implementación anterior no pueda interpretar.”
+S3. “Autorización explícita mediante fromTag y toTag.” “Segundo rollback reversible mediante una nueva
+  autorización explícita.” “Toda mutación deberá revalidar las identidades
+efectivas bajo bloqueo.”
+S4. “Recuperación que conserva la versión activa si
+  todavía no se ha sustituido current.” “La recuperación debe continuar funcionando offline.”
+S5. “Mantén las garantías criptográficas y físicas
+existentes.” “La versión anterior debe reverificarse mediante
+  sus evidencias criptográficas y la política de
+  confianza vigente.” “No ejecutar automáticamente ningún artefacto.”
+S6. “Valida desde un consumidor Go externo temporal
+utilizando exclusivamente la API pública.”
+
+1. Instalación de A.
+2. Actualización a B.
+3. Reinicio del consumidor.
+4. Consulta de las versiones mediante API pública.
+5. Rollback explícito a A.
+6. Nueva solicitud de actualización a B cuando
+   B permanece conservada.
+7. Actualización posterior a una versión C.
+8. Rollback desde C hacia la versión correspondiente.
+
+Comprueba que el consumidor puede resolver estos
+escenarios sin conocer el formato del registro ni
+la estructura privada de almacenamiento.
+
+
+S7. “Documenta claramente las diferencias entre
+actualización, recuperación y rollback.” “La compatibilidad de datos, migraciones y autorización
+  funcional corresponden al consumidor.”
+S8. “Completa también la cobertura pendiente de
+update_staged y update_intent mediante interrupciones
+directas del recorrido de producción.” “Interrupciones durante el rollback.” “Operaciones concurrentes.” “Evidencias ausentes, alteradas o no autorizadas.” “Ausencia de versión anterior.” “Conservación de la instalación válida ante errores.”
+S9. “Mantén la cobertura CI nativa macOS ARM64,
+CGO_ENABLED=1 y el comportamiento compatible
+con CGO_ENABLED=0.” “Utiliza artefactos, claves e instalaciones sintéticas
+aisladas.”
+S10. “No introduzcas funcionalidades de migración de
+datos, políticas generales de retención, nuevas
+dependencias ni reorganizaciones arquitectónicas.” “Sin push, PR, merge, tags ni releases.
+Sin modificaciones de otros productos.”
+
+### Approved transition rules
+
+InspectInstallation(cfg InspectConfig) (InstallationInfo, error) reports Status, ActiveTag (confirmed), PreviousTag. Inspect delegates. No tags for absent or inconsistent layouts. No mutation authority.
+Rollback(ctx, cfg, fromTag, toTag) requires exact active and previous under lock; unavailable or stale pairs return ErrRollbackUnavailable. No downloads. A retained version is never overwritten by Install; returning to it requires explicit reverse authorization.
+Schema 2 optional rollback:true requires active and previous, no pending update. Old readers must fail closed. Before intent: no change. Intent + current at source: Recover cancels. Intent + current at destination: Recover confirms. Confirmation swaps tags and preserves both proofs. Contradictions or insufficient evidence: refuse and preserve. No data migration.
+
+## Tasks
+
+- [ ] T1 S1,S2,S9 — Version query, rollback intent and legacy inspection; worker; commit pending.
+- [ ] T2 S2–S5,S8,S9 — Locked exchange and offline reconciliation; worker; commit pending.
+- [ ] T3 S1,S3–S7,S9 — Public rollback, consumer lifecycle and documentation; worker; commit pending.
+- [ ] T4 S1–S10 — Production interruptions, concurrency, CI and external consumer verification; worker + parent; commit pending.
+
+## Log
+
+L1
+
+```text
+Apruebo UPDATE-003D con las tres decisiones de
+producto propuestas:
+
+- Autorización explícita mediante fromTag y toTag.
+- Segundo rollback reversible mediante una nueva
+  autorización explícita.
+- Recuperación que conserva la versión activa si
+  todavía no se ha sustituido current.
+
+Apruebo también la reutilización del motor existente,
+las cuatro unidades funcionales y el alcance de
+implementación, pruebas, documentación, verificación
+independiente, revisión nativa y commits locales.
+
+Antes de comenzar, incorpora una consideración
+adicional sobre la experiencia del consumidor.
+
+Actualmente Inspect devuelve InstallationStatus,
+pero Rollback necesita conocer fromTag y toTag.
+
+¿Cómo puede un consumidor obtener la versión activa
+confirmada y la versión anterior mediante la API
+pública después de reiniciar el proceso?
+
+Quiero evitar que SkeleFoo, SkelePress y futuros
+consumidores tengan que:
+
+- Interpretar installation.json.
+- Inspeccionar directamente la estructura interna.
+- Reconstruir versiones mediante enlaces.
+- Mantener un historial propio de instalaciones.
+
+Evalúa e implementa la solución pública mínima
+necesaria para consultar esta información.
+
+Considera una estructura InstallationInfo o una
+alternativa más sencilla e idiomática.
+
+Reutiliza la inspección existente, conserva la
+compatibilidad y evita duplicar validaciones.
+
+La información consultada será descriptiva.
+Toda mutación deberá revalidar las identidades
+efectivas bajo bloqueo.
+
+Incluye también estos escenarios de aceptación:
+
+1. Instalación de A.
+2. Actualización a B.
+3. Reinicio del consumidor.
+4. Consulta de las versiones mediante API pública.
+5. Rollback explícito a A.
+6. Nueva solicitud de actualización a B cuando
+   B permanece conservada.
+7. Actualización posterior a una versión C.
+8. Rollback desde C hacia la versión correspondiente.
+
+Comprueba que el consumidor puede resolver estos
+escenarios sin conocer el formato del registro ni
+la estructura privada de almacenamiento.
+
+Documenta claramente las diferencias entre
+actualización, recuperación y rollback.
+
+Comprueba la compatibilidad del esquema 2 y el
+rechazo seguro de estados de transición que una
+implementación anterior no pueda interpretar.
+
+Mantén las garantías criptográficas y físicas
+existentes.
+
+No introduzcas funcionalidades de migración de
+datos, políticas generales de retención, nuevas
+dependencias ni reorganizaciones arquitectónicas.
+
+Ajusta las estimaciones y presupuestos efectivos
+antes de congelar cada candidato.
+
+Conserva las prácticas de revisión y medición
+aplicadas satisfactoriamente en UPDATE-003C.
+
+Puedes proceder autónomamente con la implementación
+y los commits locales aprobados.
+
+Consulta únicamente si aparece una decisión de
+producto adicional relevante o un bloqueo real.
+
+Sin push, PR, merge, tags ni releases.
+Sin modificaciones de otros productos.
+```

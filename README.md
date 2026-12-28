@@ -220,9 +220,11 @@ transport changes or new interfaces are needed.
 
 ## Inspect a managed installation
 
-Use `Inspect` on macOS or Linux to check a known layout. Set `Product` and
-`Executable` in `InspectConfig`, and give `Home` and `Launcher` as clean
-absolute paths. This API is not in v0.2.0.
+Use `Inspect` on macOS or Linux to check a known layout, or
+`InspectInstallation` to get its status and registered tags without reading
+private files. Both accept the same `InspectConfig`: set `Product` and
+`Executable`, and give `Home` and `Launcher` as clean absolute paths. These
+APIs are not in v0.2.0.
 
 | Status | Meaning |
 | --- | --- |
@@ -230,6 +232,12 @@ absolute paths. This API is not in v0.2.0.
 | `Managed` | The registered active version and both links agree. |
 | `RecoveryRequired` | The record and layout match a pending transition described below. |
 | `Inconsistent` | An occupied location contradicts the expected layout, including an unregistered home or launcher. |
+
+`InstallationInfo.ActiveTag` is the confirmed tag and `PreviousTag` is
+the retained tag, if any. They describe the record even during
+`RecoveryRequired`, when `current` may already have switched. Initial
+publication has no confirmed tag. `Absent`, `Inconsistent`, and errors
+return empty tags.
 
 An inconclusive check returns zero and an error, never `Absent`. Invalid
 input matches `ErrInvalidConfig`; unsupported platforms return
@@ -252,7 +260,10 @@ not to filesystem identities or a trust policy. `active` is the confirmed tag.
 Omit `previous` if there is no retained version, and omit `pending` if there
 is no transition. Initial publication uses `"active":""`, no `previous`,
 and a `pending` tag. Nonempty tags are full SemVer with an optional leading
-`v`, at most 255 bytes, and must be distinct ignoring case.
+`v`, at most 255 bytes, and must be distinct ignoring case. Rollback intent
+instead adds `"rollback":true` after `previous` and requires both confirmed
+and previous tags and no `pending` field. Older readers reject the extra
+field. Install and Recover currently refuse records with rollback intent.
 
 Each present registered version needs a regular file with an execute bit at
 `Home/versions/<tag>/<executable>`. A named active or previous version must
@@ -267,6 +278,7 @@ those links and rejects symlinks in the managed layout's directories.
 | Initial pending, no confirmed tag | Pending | Present | Absent or exact | `RecoveryRequired` |
 | Update pending | Active | Absent or present | Exact | `RecoveryRequired` |
 | Update pending | Pending | Present | Exact | `RecoveryRequired` |
+| Rollback intent | Active or previous | Not applicable | Exact | `RecoveryRequired` |
 
 An occupied but invalid pending directory is not absent. Unregistered
 versions do not establish an installation or a pending transition.
@@ -359,8 +371,8 @@ guarantee.
 Install and Recover return an error matching `errors.ErrUnsupported` on
 other targets (including iOS ARM64) and on macOS ARM64 builds without cgo.
 On macOS ARM64 and Linux, no-cgo builds still support `Check`, `Download`,
-`DownloadAuthenticated` and `Inspect`; Windows supports `Check` but neither
-downloads nor inspection.
+`DownloadAuthenticated`, `Inspect` and `InspectInstallation`; Windows supports
+`Check` but neither downloads nor inspection.
 
 ## Development
 

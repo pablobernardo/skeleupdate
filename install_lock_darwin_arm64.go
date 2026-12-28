@@ -145,18 +145,15 @@ func (tx *lockedInstallation) validate(ctx context.Context, policy preparedVersi
 		return record, 0, err
 	}
 	defer func() { err = errors.Join(err, versions.Close()) }()
-	status, err := Inspect(cfg)
+	status, record, err := classifyInstallation(cfg)
 	if err != nil {
 		return record, 0, err
 	}
 	if status != Managed && status != RecoveryRequired {
 		return record, 0, errInstallationLayout
 	}
-	record, err = readInspectionRecord(cfg)
-	if err != nil {
-		return record, 0, err
-	}
-	if record.Schema != 2 || record.Active != "" && record.Pending != "" &&
+	// The update and recovery paths cannot reconcile rollback intent.
+	if record.Schema != 2 || record.Rollback || record.Active != "" && record.Pending != "" &&
 		semver.Compare(fullVersion(record.Pending), fullVersion(record.Active)) <= 0 {
 		return record, 0, errInstallationLayout
 	}

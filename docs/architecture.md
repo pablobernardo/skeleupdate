@@ -197,13 +197,18 @@ failure, nor does it test every point inside a filesystem call.
 
 ## Installation record and inspection
 
-[Inspect](../README.md#inspect-a-managed-installation) reads legacy schema 1
-and canonical schema 2. Schema 2 binds the record to the supplied product,
-home, launcher, and executable. Its confirmed tag, optional previous tag,
-and optional pending tag describe intent; the exact `current` link is the
-effective selection. An initial pending record has no confirmed tag. A
-pending update can be observed before publication, after publication but
-before switching `current`, or after switching but before confirmation.
+[InspectInstallation](../README.md#inspect-a-managed-installation) reads
+legacy schema 1 and canonical schema 2. Inspect returns only its status.
+Schema 2 binds the record to the supplied product, home, launcher, and
+executable. The API reports the confirmed and retained tags, not the
+effective selection of the exact `current` link. An initial pending
+record has no confirmed tag. A pending update can be observed before
+publication, after publication but before switching `current`, or after
+switching but before confirmation. A rollback intent is coherent with
+`current` on either registered side; both versions must be present. The
+older canonical format rejects such an intent rather than ignoring it.
+The locked transaction uses the same classification and record read but
+currently rejects rollback intent before reauthorizing any version.
 Only initial publication permits a missing launcher. If the launcher is
 absent and inspection cannot read or validate the record as initial
 publication, the occupied home is inconsistent. An exact launcher does not
