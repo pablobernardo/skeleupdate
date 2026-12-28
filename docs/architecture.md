@@ -115,9 +115,40 @@ network fallback. A missing or contradictory entry is an error, not a cue
 to repair the tree.
 
 The caller supplies stable trusted ancestors and holds exclusion from
-validation through any subsequent use. Enrollment, publication, recovery,
-pruning, and crash durability are outside these helpers. The caller owns
-workspace cleanup on success and failure. Neither helper executes files.
+validation through any subsequent use. The caller owns workspace cleanup on
+success and failure. Neither evidence helper executes or publishes files.
+
+### Locked pending publication (internal only)
+
+The Darwin ARM64 publication transaction checks physical direct parents of
+Home and Launcher for ordinary-user ownership, write access without group
+or other writers, no extended ACLs, and one writable local APFS volume with
+ownership enabled. The caller supplies stable trusted ancestors, including
+those above the checked parents. The nonblocking Home-parent lock precedes
+any occupancy decision; the Home inode lock precedes staging or publication
+and stays held through the synchronous continuation and cleanup. Existing
+payload-only preparation uses the same Home inode lock. Exclusion is
+cooperative, not protection from a hostile process running as the same user.
+
+- Enrollment stages a complete private sibling Home with signed version
+  evidence, the initial pending record and `current`. It publishes that inode
+  with Darwin's exclusive rename and leaves Launcher absent.
+- Update requires a confirmed, bound schema 2 installation, reauthorizes
+  the active and any retained previous version offline, and requires a
+  strictly newer stable tag and a vacant destination. It syncs the staged
+  version and persists the bounded pending record by atomic replacement before
+  exclusively publishing the version. It leaves `current`, Launcher, and all
+  existing version and user data in place.
+
+Record writes sync the new file and its directory. Publication syncs the
+prepared files and relevant directories and reports sync failures; it makes
+no power-loss durability guarantee. Once a record or version becomes visible,
+a subsequent failure does not roll it back. Only scratch owned by this attempt
+is cleaned up; other staging and unregistered versions are not adopted or
+pruned. No file is executed. Activation, confirmation, and recovery are
+separate steps; the transaction can lend its still-locked scope to later
+activation, and its offline validator uses the same layout rules for pending
+states without reconciling them.
 
 ## Installation record and inspection
 

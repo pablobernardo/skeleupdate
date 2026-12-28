@@ -512,3 +512,5 @@ Continúa con UPDATE-003C.
 ```
 
 T1 slice d3ddc8f tree e7098dfa +975/-99 (512 spec lines); 17:12:47–17:31:01 UTC. Independent legacy permission regression fixed before freeze, parent verified regression and no-cgo. GPUI review-a2259abe07c843f8 approved 4 runs 84959 tokens 67.91s, no formal correction. R3-001 isolate previous-version fixture during integration.
+
+T2 evidence slice 936bc84 tree 1fec1d23 +704/-46 through 17:46:10 UTC; 16 independent probes passed. GPUI review-cea8b54759535f1a approved 4 runs 74964 tokens 93.79s no correction. Integration tests to cover exact asset checksum selection and incompatible signed executable rejection.
