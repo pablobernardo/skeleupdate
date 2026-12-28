@@ -9,7 +9,8 @@
 | [UPDATE-002](update-002.md) | Release asset transport and verified download | Integrated for v0.2.0 |
 | [UPDATE-002C](update-002c.md) | Signed checksums and release identity | Integrated for v0.2.0 |
 | [UPDATE-REL-001](update-rel-001.md) | v0.2.0 release documentation | Prepared |
-| [UPDATE-003A](update-003a.md) | Read-only managed installation inspection | T1 implemented |
+| [UPDATE-003A](update-003a.md) | Read-only managed installation inspection | Integrated in [#9](https://github.com/pablobernardo/skeleupdate/pull/9) |
+| [UPDATE-003B](update-003b.md) | Private preparation of authenticated versions | T1 implemented locally |
 
 [PR #1](https://github.com/pablobernardo/skeleupdate/pull/1) integrated the package layout before the
 [v0.1.0 release](../../CHANGELOG.md). External module consumption passed.
