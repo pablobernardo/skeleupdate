@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -41,13 +42,15 @@ func TestInspect(t *testing.T) {
 		{"linked versions directory", activeRecord, "versions link", su.Inconsistent},
 		{"linked launcher parent below home", activeRecord, "launcher parent link", su.Inconsistent},
 		{"linked launcher parent below home alias", activeRecord, "launcher parent alias", su.Inconsistent},
+		{"linked launcher parent below home descendant alias", activeRecord, "linked descendant alias", su.Inconsistent},
+		{"real launcher parent below home descendant alias", activeRecord, "real descendant alias", su.Managed},
 		{"linked state directory", activeRecord, "state link", su.Inconsistent},
 		{"linked record", activeRecord, "record link", su.Inconsistent},
 		{"FIFO record", activeRecord, "fifo", su.Inconsistent},
 		{"wrong schema", strings.Replace(activeRecord, `"schema":1`, `"schema":2`, 1), "", su.Inconsistent},
 		{"wrong product", strings.Replace(activeRecord, `"demo"`, `"other"`, 1), "", su.Inconsistent},
 		{"unsafe tag", strings.Replace(activeRecord, `"v1.2.3"`, `"../escape"`, 1), "", su.Inconsistent},
-		{"incomplete tag", strings.Replace(activeRecord, `"v1.2.3"`, `"v1.2"`, 1), "", su.Inconsistent},
+		{"incomplete tag", strings.Replace(activeRecord, `"v1.2.3"`, `"v1.2"`, 1), "incomplete tag", su.Inconsistent},
 		{"same pending target", strings.Replace(pendingRecord, `"v2.0.0"`, `"v1.2.3"`, 1), "", su.Inconsistent},
 		{"empty pending target", strings.Replace(pendingRecord, `"v2.0.0"`, `""`, 1), "", su.Inconsistent},
 		{"unknown field", strings.TrimSuffix(activeRecord, "}") + `,"path":"/tmp/demo"}`, "", su.Inconsistent},
@@ -61,7 +64,7 @@ func TestInspect(t *testing.T) {
 			if err != nil || got != tt.want {
 				t.Fatalf("Inspect() = %v, %v; want %v, nil", got, err, tt.want)
 			}
-			if got == su.Managed || got == su.RecoveryRequired {
+			if got == su.Managed || got == su.RecoveryRequired || tt.change == "linked descendant alias" || tt.change == "incomplete tag" {
 				data, err := os.ReadFile(filepath.Join(cfg.Home, "state", "installation.json"))
 				if err != nil || string(data) != tt.record {
 					t.Fatalf("registry after Inspect = %q, %v", data, err)
@@ -70,6 +73,106 @@ func TestInspect(t *testing.T) {
 				if err != nil || len(entries) != 3 || entries[0].Name() != "current" || entries[1].Name() != "state" || entries[2].Name() != "versions" {
 					t.Fatalf("home after Inspect = %v, %v", entries, err)
 				}
+			}
+		})
+	}
+}
+
+func TestInspectLauncherAliasTarget(t *testing.T) {
+	const version = "home/versions/v1.2.3"
+	for _, tt := range []struct {
+		name, target, binTarget, launcherDir string
+		absolute                             bool
+		want                                 su.InstallationStatus
+	}{
+		{"absolute target follows link out of home", version + "/bin", "../../../home-extra/bin", "home-extra/bin", true, su.Inconsistent},
+		{"relative target follows link within home", version + "/bin/sub", "real", version + "/real/sub", false, su.Inconsistent},
+		{"relative target leaves home through physical dot dot", "hop/../../../outside", "", "home-extra/bin", false, su.Managed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := syntheticInstall(t, activeRecord, "")
+			dir := filepath.Dir(cfg.Home)
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			must(os.MkdirAll(filepath.Join(dir, tt.launcherDir), 0700))
+			bin := filepath.Join(dir, version, "bin")
+			if tt.binTarget != "" {
+				must(os.Symlink(tt.binTarget, bin))
+			} else {
+				must(os.Symlink(version, filepath.Join(dir, "hop")))
+				must(os.Symlink(tt.launcherDir, filepath.Join(dir, "outside")))
+			}
+			target := tt.target
+			if tt.absolute {
+				target = filepath.Join(dir, target)
+			}
+			alias := filepath.Join(dir, "alias")
+			must(os.Symlink(target, alias))
+			launcherTarget := filepath.Join(cfg.Home, "current", cfg.Executable)
+			must(os.Symlink(launcherTarget, filepath.Join(dir, tt.launcherDir, cfg.Executable)))
+			cfg.Launcher = filepath.Join(alias, cfg.Executable)
+
+			if got, err := su.Inspect(cfg); got != tt.want || err != nil {
+				t.Fatalf("Inspect() = %v, %v; want %v, nil", got, err, tt.want)
+			}
+			for path, want := range map[string]string{alias: target, cfg.Launcher: launcherTarget, filepath.Join(cfg.Home, "current"): "versions/v1.2.3"} {
+				if got, err := os.Readlink(path); got != want || err != nil {
+					t.Errorf("link %s after Inspect = %q, %v; want %q, nil", path, got, err, want)
+				}
+			}
+			if tt.binTarget != "" {
+				if got, err := os.Readlink(bin); got != tt.binTarget || err != nil {
+					t.Errorf("bin link after Inspect = %q, %v; want %q, nil", got, err, tt.binTarget)
+				}
+			}
+			if data, err := os.ReadFile(filepath.Join(cfg.Home, "state", "installation.json")); string(data) != activeRecord || err != nil {
+				t.Errorf("registry after Inspect = %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func TestInspectLongLauncherAlias(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("fixture exercises Darwin's shorter pathname limit")
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := syntheticInstall(t, activeRecord, "")
+	dir := filepath.Dir(cfg.Home)
+	base := filepath.Join(dir, strings.Repeat("a", 240), strings.Repeat("b", 240), strings.Repeat("c", 240))
+	must(os.MkdirAll(base, 0700))
+	root, err := os.OpenRoot(base)
+	must(err)
+	defer root.Close()
+	relative := filepath.Join(strings.Repeat("d", 150), strings.Repeat("e", 150))
+	must(root.MkdirAll(relative, 0700))
+	must(root.Symlink(".", filepath.Join(relative, "leaf")))
+	alias, nested := filepath.Join(dir, "alias"), filepath.Join(dir, "nested")
+	must(os.Symlink(base, alias))
+	must(os.Symlink(relative, filepath.Join(alias, "next")))
+	must(os.Symlink("alias/next/leaf", nested))
+	target := filepath.Join(cfg.Home, "current", cfg.Executable)
+	must(os.Symlink(target, filepath.Join(alias, "next", cfg.Executable)))
+	for _, parent := range []string{filepath.Join(alias, "next"), nested} {
+		t.Run(filepath.Base(parent), func(t *testing.T) {
+			cfg.Launcher = filepath.Join(parent, cfg.Executable)
+			if got, err := os.Readlink(cfg.Launcher); got != target || err != nil {
+				t.Fatalf("kernel launcher lookup = %q, %v; want %q, nil", got, err, target)
+			}
+			if got, err := su.Inspect(cfg); got != su.Managed || err != nil {
+				t.Fatalf("Inspect() = %v, %v; want Managed, nil", got, err)
+			}
+			if got, err := os.Readlink(cfg.Launcher); got != target || err != nil {
+				t.Errorf("launcher after Inspect = %q, %v; want %q, nil", got, err, target)
 			}
 		})
 	}
@@ -148,7 +251,11 @@ func syntheticInstall(t *testing.T, record, change string) su.InspectConfig {
 	if change == "nonexecutable" {
 		mode = 0600
 	}
-	binary("v1.2.3", mode)
+	active := "v1.2.3"
+	if change == "incomplete tag" {
+		active = "v1.2"
+	}
+	binary(active, mode)
 	if record == pendingRecord && change != "no pending" {
 		binary("v2.0.0", 0700)
 	}
@@ -158,7 +265,7 @@ func syntheticInstall(t *testing.T, record, change string) su.InspectConfig {
 	} else if record != "" {
 		must(os.WriteFile(reg, []byte(record), 0600))
 	}
-	target := "versions/v1.2.3"
+	target := filepath.Join("versions", active)
 	switch change {
 	case "switched":
 		target = "versions/v2.0.0"
@@ -188,6 +295,13 @@ func syntheticInstall(t *testing.T, record, change string) su.InspectConfig {
 		cfg.Launcher = filepath.Join(home, "bin", "demo")
 		must(os.Symlink(launcherTarget, filepath.Join(outside, "demo")))
 		return cfg
+	case "linked descendant alias", "real descendant alias":
+		descendant := filepath.Join(versions, active)
+		bin := filepath.Join(descendant, "bin")
+		must(os.Mkdir(linkedPath(bin, "linked descendant alias"), 0700))
+		alias := filepath.Join(dir, "alias")
+		must(os.Symlink(descendant, alias))
+		cfg.Launcher = filepath.Join(alias, "bin", "demo")
 	case "no launcher":
 		return cfg
 	}
@@ -202,8 +316,8 @@ func TestInspectErrors(t *testing.T) {
 	}{
 		{"relative home", su.ErrInvalidConfig}, {"relative launcher", su.ErrInvalidConfig},
 		{"invalid executable", su.ErrInvalidConfig}, {"invalid product", su.ErrInvalidConfig},
-		{"dangling parent", os.ErrNotExist}, {"denied parent", os.ErrPermission},
-		{"unreadable record", os.ErrPermission},
+		{"dangling parent", os.ErrNotExist}, {"looping parent", syscall.ELOOP},
+		{"denied parent", os.ErrPermission}, {"unreadable record", os.ErrPermission},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := syntheticInstall(t, "", "absent")
@@ -217,9 +331,14 @@ func TestInspectErrors(t *testing.T) {
 				cfg.Executable = "../demo"
 			case "invalid product":
 				cfg.Product = ".."
-			case "dangling parent":
-				parent := filepath.Join(filepath.Dir(cfg.Home), "dangling")
-				err = os.Symlink(filepath.Join(filepath.Dir(cfg.Home), "missing"), parent)
+			case "dangling parent", "looping parent":
+				cfg = syntheticInstall(t, activeRecord, "")
+				parent := filepath.Join(filepath.Dir(cfg.Home), "alias")
+				target := "missing"
+				if tt.name == "looping parent" {
+					target = "alias"
+				}
+				err = os.Symlink(target, parent)
 				cfg.Launcher = filepath.Join(parent, "demo")
 			case "denied parent", "unreadable record":
 				if os.Geteuid() == 0 {
