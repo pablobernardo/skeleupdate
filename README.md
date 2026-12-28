@@ -256,6 +256,22 @@ write, repair, discover, or use the network. A recognized layout is not proof
 of provenance or permission to run, activate, or mutate it. Revalidate before
 any later mutation.
 
+## Build policy for consumers
+
+For managed installation work on macOS ARM64, build natively with
+`CGO_ENABLED=1`, a C compiler and the macOS SDK. The compiler and SDK are
+build-time requirements; at runtime, internal preparation requires an ordinary
+user and a trusted, stable layout on one local writable APFS volume with
+ownership enabled and no extended ACLs in the managed entries it checks.
+Preparation is not a public install or activation API.
+
+Prefer `CGO_ENABLED=0` on Linux and Windows where your dependencies allow
+it. On macOS ARM64, a no-cgo build still supports `Check`, `Download`,
+`DownloadAuthenticated` and `Inspect`, but ACL-dependent preparation returns
+an error matching `errors.ErrUnsupported`. The existing platform limits
+still apply: Linux supports these four APIs, while Windows supports
+`Check` but not downloads or inspection.
+
 ## Development
 
 Run `go mod download` to populate the module cache, then run:
@@ -270,7 +286,15 @@ GOPROXY=off go test ./...
 GOPROXY=off go test -race ./...
 ```
 
-Tests use local HTTP servers. Live release checks are separate from CI.
+The [CI workflow](.github/workflows/ci.yml) runs the existing Ubuntu checks
+and uses a native macOS ARM64 runner to verify ACLs, APFS preparation,
+extraction and Mach-O validation with cgo, including a race run. It also
+builds and tests without cgo, including the unsupported preparation case.
+
+CI uses synthetic fixtures, not real installs or live release checks.
+Validate consumer layouts and target volumes locally or in SkeleLab,
+including APFS with ownership disabled and, before enabling Windows
+downloads, private-file ACLs there.
 
 ## Built with Gentle AI
 

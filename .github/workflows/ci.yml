@@ -22,3 +22,57 @@ jobs:
       - run: go vet ./...
       - run: GOPROXY=off go test ./...
       - run: GOPROXY=off go test -race ./...
+  test-macos-arm64:
+    runs-on: macos-15
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.5'
+      - name: Verify native toolchain
+        run: |
+          uname -sm
+          test "$(uname -s)/$(uname -m)" = Darwin/arm64
+          go version
+          test "$(go env GOOS)/$(go env GOARCH)" = darwin/arm64
+          "$(go env CC)" --version
+          xcrun --sdk macosx --show-sdk-path
+      - name: Vet and test with cgo
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          go vet ./...
+          log="$RUNNER_TEMP/skeleupdate-cgo.log"
+          GOPROXY=off go test -count=1 -v ./... | tee "$log"
+          # A successful suite can omit or skip a required case.
+          for case_name in \
+            TestPreparationRejectsInheritedACL \
+            TestPreparationWorkspace \
+            TestWithPreparedVersion/borrows_prepared_version \
+            TestExtractPrepared/SkeleFoo_release_layout \
+            TestWithPreparedVersion/fat_Mach-O; do
+            if ! grep -E "^ *--- PASS: $case_name \(" "$log"; then
+              printf 'Missing PASS: %s\n' "$case_name" >&2
+              exit 1
+            fi
+          done
+          GOPROXY=off go test -race ./...
+      - name: Build and test without cgo
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          GOPROXY=off go build ./...
+          log="$RUNNER_TEMP/skeleupdate-nocgo.log"
+          GOPROXY=off go test -count=1 -v ./... | tee "$log"
+          if ! grep -E '^--- PASS: TestPreparationWithoutCGO \(' "$log"; then
+            printf 'Missing PASS: TestPreparationWithoutCGO\n' >&2
+            exit 1
+          fi
