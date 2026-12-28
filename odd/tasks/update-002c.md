@@ -8,7 +8,7 @@ S3. DownloadAuthenticated(ctx, config) requires independent product trust and ex
 S4. Validate an external temporary consumer, measure equivalent builds and document signing, trusted bootstrap, rotation, recovery, replay, freshness and limitations. No runtime CLI, installation, release or GitHub changes.
 
 ## Tasks
-T1 S1 — Internal verifier, qualification and fixtures. Local, pending.
+T1 S1 — Internal verifier, qualification and fixtures. 713e4cb.
 T2 S2 — Bounded signed material acquisition. Local, pending.
 T3 S3 — Public operation and identity policy. Local, pending.
 T4 S4 — Consumer validation, measurements and guidance. Local, pending.

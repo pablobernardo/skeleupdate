@@ -43,6 +43,59 @@ const (
 	releaseJSON = `{"id":1,"tag_name":"v1.2.3+build","draft":false,"prerelease":false,"assets":[` + assetJSON + `,` + sumsJSON + `]}`
 )
 
+func TestSignedLookup(t *testing.T) {
+	const sig = `,{"name":"SHA256SUMS.minisig","state":"uploaded","id":13,"size":3}`
+	for _, tc := range []struct {
+		name, extra, body string
+		wantErr           error
+	}{
+		{"valid", sig, "abc", nil},
+		{"absent", "", "", ErrAssetNotFound},
+		{"not uploaded", strings.Replace(sig, "uploaded", "new", 1), "", ErrAssetNotFound},
+		{"duplicate", sig + sig, "", ErrAmbiguousAsset},
+		{"artifact ID", strings.Replace(sig, "13", "11", 1), "", ErrInvalidSignatureAsset},
+		{"manifest ID", strings.Replace(sig, "13", "12", 1), "", ErrInvalidSignatureAsset},
+		{"oversized manifest", sig, "", ErrAssetTooLarge},
+		{"over limit", strings.Replace(sig, `"size":3`, `"size":4097`, 1), "", ErrAssetTooLarge},
+		{"truncated", sig, "ab", io.ErrUnexpectedEOF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			client := NewAssetClient(assetTransportFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
+				body := strings.TrimSuffix(releaseJSON, "]}") + tc.extra + "]}"
+				if tc.name == "oversized manifest" {
+					body = strings.Replace(body, `"size":0`, `"size":65537`, 1)
+				}
+				if calls == 1 {
+					assertAssetRequest(t, req, fixtureRepo+"tags/v1.2.3+build", "application/vnd.github+json")
+				} else {
+					assertAssetRequest(t, req, fixtureRepo+"assets/13", "application/octet-stream")
+					body = tc.body
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), ContentLength: -1}, nil
+			}), nil)
+			got, data, err := client.LookupSigned(t.Context(), "example", "project", "v1.2.3+build", "archive")
+			wantCalls := 1
+			if tc.body != "" {
+				wantCalls++
+			}
+			if !errors.Is(err, tc.wantErr) || calls != wantCalls {
+				t.Fatalf("err=%v calls=%d", err, calls)
+			}
+			if err != nil {
+				if got != (ReleaseAssets{}) || data != nil {
+					t.Fatal("partial result")
+				}
+				return
+			}
+			if got.Artifact.ID != 11 || got.Checksums.ID != 12 || string(data) != tc.body {
+				t.Fatalf("got %+v %q", got, data)
+			}
+		})
+	}
+}
+
 func TestAssetLookup(t *testing.T) {
 	const limit = 2 << 20
 	for _, tc := range []struct {
@@ -50,6 +103,7 @@ func TestAssetLookup(t *testing.T) {
 		want       bool
 	}{
 		{"exact tag and names, with an unuploaded duplicate", strings.Replace(releaseJSON, assetJSON, assetJSON+`,`+strings.Replace(assetJSON, `"uploaded"`, `"new"`, 1), 1), true},
+		{"ignore unrelated signatures", strings.Replace(releaseJSON, `]}`, `,{"name":"SHA256SUMS.minisig","state":"uploaded"}]}`, 1), true},
 		{"2 MiB", releaseJSON + strings.Repeat(" ", limit-len(releaseJSON)), true},
 		{"over 2 MiB", releaseJSON + strings.Repeat(" ", limit+1-len(releaseJSON)), false},
 		{"wrong tag", strings.Replace(releaseJSON, "v1.2.3+build", "v1.2.3", 1), false},
