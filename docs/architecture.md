@@ -66,9 +66,9 @@ All calls leave GitHub metadata untrusted. See the [security boundary](../SECURI
 
 ## Private preparation (internal only)
 
-Preparation lends a validated payload to a synchronous internal callback for
-a future Install. It does not publish or retain the payload, execute code,
-change the active installation, or write new installation metadata.
+The payload-only path lends a validated payload to a synchronous internal
+callback. It does not publish or retain the payload, execute code, change
+the active installation, or write new installation metadata.
 
 1. For an existing managed installation, lock Home and revalidate the layout
    and access before creating a private workspace on its volume. This path
@@ -92,6 +92,33 @@ change the active installation, or write new installation metadata.
    failure; cleanup errors are reported. The downloader retains its
    cancellation contract for blocked temporary-file setup.
 
+### Installation evidence and offline reauthorization
+
+The separate Darwin ARM64 installation preparation path stages a version in
+a caller-owned private workspace. It reuses the authenticated download and
+archive parser, and adds a fixed `.skeleupdate-evidence` directory (mode
+0700) inside the unpublished version. It contains the original
+`SHA256SUMS`, `SHA256SUMS.minisig`, and the same verified compressed bytes
+used for extraction (`archive.tar.gz`), each mode 0600. The archive costs at
+most 32 MiB per version, plus the bounded manifest and signature. Keeping
+the archive avoids relying on unsigned hashes of extracted files. Public
+downloads and payload-only preparation do not retain this evidence.
+
+The read-only reauthorization helper takes an open parent directory and
+trusted consumer policy for the exact tag. It verifies the manifest
+signature and identity, checks the exact Darwin ARM64 asset digest, parses
+the retained archive under the same limits, and compares every executable
+and notice byte with that archive. It checks exact layout and modes,
+rejects symlinks, hardlinked files and extended ACLs, checks owner and APFS
+volume, and checks the executable's Mach-O framing. It has no transport or
+network fallback. A missing or contradictory entry is an error, not a cue
+to repair the tree.
+
+The caller supplies stable trusted ancestors and holds exclusion from
+validation through any subsequent use. Enrollment, publication, recovery,
+pruning, and crash durability are outside these helpers. The caller owns
+workspace cleanup on success and failure. Neither helper executes files.
+
 ## Installation record and inspection
 
 [Inspect](../README.md#inspect-a-managed-installation) reads legacy schema 1
@@ -107,15 +134,9 @@ publication, the occupied home is inconsistent. An exact launcher does not
 suppress record read errors. Inspection does not adopt staging or
 reconcile these states.
 
-Schema 2 carries no key, hash, or evidence path. A future Install and
-Recover will use a fixed private subdirectory of each retained version for
-offline evidence. Before authorizing a version they must independently bind
-the trusted consumer policy (product, repository, tag, platform, artifact,
-and authorized key) to the signed manifest, the exact distributed archive,
-and the effective installed bytes. The manifest authenticates the archive,
-not the extracted files directly. Inspect neither reads that evidence nor
-authorizes action. Missing or contradictory evidence must block a later
-mutation even when the layout is structurally coherent. A future explicit
-rollback must verify the retained target under the applicable trusted
-policy. Authenticity alone is not freshness, and crash recovery is not
-explicit rollback.
+Schema 2 carries no key, hash, or evidence path. Inspect neither reads
+offline evidence nor authorizes action. Future Install and Recover must
+require reauthorization before using retained versions, even when the
+layout is structurally coherent. A future explicit rollback must verify
+the retained target under its applicable trusted policy. Authenticity
+alone is not freshness, and crash recovery is not explicit rollback.

@@ -79,7 +79,7 @@ Continúa con UPDATE-003C.”
 
 ## Tasks
 
-- [ ] T1 S1,S3,S5,S7 — Record, inspection and transition contract; worker; commit pending.
+- [x] T1 S1,S3,S5,S7 — Record, inspection and transition contract; worker; d3ddc8f.
 - [ ] T2 S2,S3,S7,S9 — Exclusive enrollment and authenticated publication; worker; commit pending.
 - [ ] T3 S1,S4,S7 — Activation and stable launcher; worker; commit pending.
 - [ ] T4 S3,S5,S6,S7,S9 — Recovery and public operations; worker; commit pending.
@@ -510,3 +510,5 @@ transacción interrumpida y rollback explícito.
 
 Continúa con UPDATE-003C.
 ```
+
+T1 slice d3ddc8f tree e7098dfa +975/-99 (512 spec lines); 17:12:47–17:31:01 UTC. Independent legacy permission regression fixed before freeze, parent verified regression and no-cgo. GPUI review-a2259abe07c843f8 approved 4 runs 84959 tokens 67.91s, no formal correction. R3-001 isolate previous-version fixture during integration.
