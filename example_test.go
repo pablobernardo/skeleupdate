@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/pablobernardo/skeleupdate"
 )
@@ -33,4 +34,20 @@ func ExampleCheck() {
 	case skeleupdate.Ahead:
 		fmt.Println("Installed version is ahead of", result.LatestVersion)
 	}
+}
+
+func ExampleDownload() {
+	// In an update flow, use LatestVersion and AssetName from a successful Check.
+	artifact, err := skeleupdate.Download(context.Background(), skeleupdate.DownloadConfig{
+		Owner:      "pablobernardo",
+		Repository: "skelefoo",
+		Tag:        "v0.2.0",
+		AssetName:  "skelefoo_v0.2.0_darwin_arm64.tar.gz",
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer os.Remove(artifact.Path)
+	fmt.Printf("Verified %d bytes against SHA-256 %s\n", artifact.Size, artifact.SHA256)
 }
