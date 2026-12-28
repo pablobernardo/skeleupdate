@@ -53,6 +53,7 @@ jobs:
           log="$RUNNER_TEMP/skeleupdate-cgo.log"
           GOPROXY=off go test -count=1 -v ./... | tee "$log"
           # A successful suite can omit or skip a required case.
+          lifecycle=TestPublicRollbackLifecycle
           for case_name in \
             TestPreparationRejectsInheritedACL \
             TestPreparationWorkspace \
@@ -70,6 +71,15 @@ jobs:
             TestInstallationCrashRecovery/update_confirmed \
             TestInstallationCrashRecovery/foreign_launcher \
             TestInstallationCrashRecovery/missing_evidence \
+            TestRollbackCrashRecovery/rollback_intent \
+            TestRollbackCrashRecovery/rollback_switched \
+            TestRollbackConcurrentPair \
+            TestRollbackExchange/no_previous \
+            TestRollbackRefusesUnverifiedPair/missing_target_proof \
+            TestRollbackRefusesUnverifiedPair/altered_source_proof \
+            TestRollbackRefusesUnverifiedPair/unauthorized_signing_key \
+            "$lifecycle/retained_target_requires_reverse_approval" \
+            "$lifecycle/direct_update_and_rollback" \
             TestInstallationRetirementFailureAfterConfirmation; do
             if ! grep -E "^ *--- PASS: $case_name \(" "$log"; then
               printf 'Missing PASS: %s\n' "$case_name" >&2

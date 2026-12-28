@@ -72,23 +72,7 @@ func ExampleDownloadAuthenticated() {
 
 func ExampleInstall() {
 	ctx := context.Background()
-	// Use trusted paths on the same local APFS volume and provision the
-	// direct parent directories first, as the ordinary user running this code.
-	cfg := skeleupdate.InstallConfig{
-		InspectConfig: skeleupdate.InspectConfig{
-			Product:    "demo",
-			Executable: "demo",
-			Home:       "/Users/example/apps/demo",
-			Launcher:   "/Users/example/bin/demo",
-		},
-		Owner:      "example",
-		Repository: "tools",
-		PublicKey:  "INDEPENDENTLY_PINNED_MINISIGN_PUBLIC_KEY",
-		AssetName: func(tag, platform string) string {
-			return "demo_" + tag + "_" + platform + ".tar.gz"
-		},
-		Notices: []string{"LICENSE"},
-	}
+	cfg := exampleInstallConfig()
 	status, err := skeleupdate.Inspect(cfg.InspectConfig)
 	if err != nil {
 		fmt.Println(err)
@@ -110,5 +94,54 @@ func ExampleInstall() {
 		// considering another operation; do not delete evidence to retry.
 		status, inspectErr := skeleupdate.Inspect(cfg.InspectConfig)
 		fmt.Printf("Operation failed: %v; inspect: %v (%v)\n", err, status, inspectErr)
+	}
+}
+
+func ExampleRollback() {
+	ctx := context.Background()
+	cfg := exampleInstallConfig()
+	info, err := skeleupdate.InspectInstallation(cfg.InspectConfig)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	if info.Status != skeleupdate.Managed || info.PreviousTag == "" {
+		fmt.Println("No confirmed rollback pair")
+		return
+	}
+	fmt.Printf("Rollback candidate: %s to %s\n", info.ActiveTag, info.PreviousTag)
+
+	// These stand for tags explicitly approved by your application or
+	// operator after checking data compatibility, not just tags observed
+	// by inspection. Never silently approve a new pair after a refusal.
+	const approvedFrom, approvedTo = "v1.2.3", "v1.2.2"
+	if info.ActiveTag != approvedFrom || info.PreviousTag != approvedTo {
+		fmt.Println("The observed pair is not approved")
+		return
+	}
+	if err := skeleupdate.Rollback(ctx, cfg, approvedFrom, approvedTo); err != nil {
+		// The exchange may already be visible. Check before taking action.
+		after, inspectErr := skeleupdate.InspectInstallation(cfg.InspectConfig)
+		fmt.Printf("Rollback failed: %v; inspect: %+v (%v)\n", err, after, inspectErr)
+	}
+}
+
+func exampleInstallConfig() skeleupdate.InstallConfig {
+	// Use trusted paths on the same local APFS volume and provision the
+	// direct parent directories first, as the ordinary user running this code.
+	return skeleupdate.InstallConfig{
+		InspectConfig: skeleupdate.InspectConfig{
+			Product:    "demo",
+			Executable: "demo",
+			Home:       "/Users/example/apps/demo",
+			Launcher:   "/Users/example/bin/demo",
+		},
+		Owner:      "example",
+		Repository: "tools",
+		PublicKey:  "INDEPENDENTLY_PINNED_MINISIGN_PUBLIC_KEY",
+		AssetName: func(tag, platform string) string {
+			return "demo_" + tag + "_" + platform + ".tar.gz"
+		},
+		Notices: []string{"LICENSE"},
 	}
 }

@@ -220,9 +220,11 @@ transport changes or new interfaces are needed.
 
 ## Inspect a managed installation
 
-Use `Inspect` on macOS or Linux to check a known layout. Set `Product` and
-`Executable` in `InspectConfig`, and give `Home` and `Launcher` as clean
-absolute paths. This API is not in v0.2.0.
+Use `Inspect` on macOS or Linux to check a known layout, or
+`InspectInstallation` to get its status and registered tags without reading
+private files. Both accept the same `InspectConfig`: set `Product` and
+`Executable`, and give `Home` and `Launcher` as clean absolute paths. These
+APIs are not in v0.2.0.
 
 | Status | Meaning |
 | --- | --- |
@@ -230,6 +232,12 @@ absolute paths. This API is not in v0.2.0.
 | `Managed` | The registered active version and both links agree. |
 | `RecoveryRequired` | The record and layout match a pending transition described below. |
 | `Inconsistent` | An occupied location contradicts the expected layout, including an unregistered home or launcher. |
+
+`InstallationInfo.ActiveTag` is the confirmed tag and `PreviousTag` is
+the retained tag, if any. They describe the record even during
+`RecoveryRequired`, when `current` may already have switched. Initial
+publication has no confirmed tag. `Absent`, `Inconsistent`, and errors
+return empty tags.
 
 An inconclusive check returns zero and an error, never `Absent`. Invalid
 input matches `ErrInvalidConfig`; unsupported platforms return
@@ -252,7 +260,10 @@ not to filesystem identities or a trust policy. `active` is the confirmed tag.
 Omit `previous` if there is no retained version, and omit `pending` if there
 is no transition. Initial publication uses `"active":""`, no `previous`,
 and a `pending` tag. Nonempty tags are full SemVer with an optional leading
-`v`, at most 255 bytes, and must be distinct ignoring case.
+`v`, at most 255 bytes, and must be distinct ignoring case. Rollback intent
+instead adds `"rollback":true` after `previous` and requires both confirmed
+and previous tags and no `pending` field. Older readers reject the extra
+field. Install refuses rollback intent; only Recover can reconcile it.
 
 Each present registered version needs a regular file with an execute bit at
 `Home/versions/<tag>/<executable>`. A named active or previous version must
@@ -267,6 +278,7 @@ those links and rejects symlinks in the managed layout's directories.
 | Initial pending, no confirmed tag | Pending | Present | Absent or exact | `RecoveryRequired` |
 | Update pending | Active | Absent or present | Exact | `RecoveryRequired` |
 | Update pending | Pending | Present | Exact | `RecoveryRequired` |
+| Rollback intent | Active or previous | Not applicable | Exact | `RecoveryRequired` |
 
 An occupied but invalid pending directory is not absent. Unregistered
 versions do not establish an installation or a pending transition.
@@ -291,12 +303,12 @@ its original spelling. It exclusively enrolls an absent installation or
 updates a confirmed schema 2 installation to a strictly newer version. It
 does not adopt occupied paths or legacy records. The stable launcher points
 through `Home/current`, which selects the effective version. The previously
-active version is retained; neither operation executes any file or provides
-an explicit rollback.
+active version is retained. The library never executes any file.
 
-Use one `InstallConfig` for both operations; it embeds the same `InspectConfig`
-you pass to `Inspect`. Supply the owner, repository and independently pinned
-Minisign public key as in [authenticated download](#authenticate-a-release).
+Use the same `InstallConfig` for Install, Recover and Rollback. It embeds the
+`InspectConfig` you pass to `InspectInstallation`. Supply the owner, repository
+and independently pinned Minisign public key as in
+[authenticated download](#authenticate-a-release).
 `Product` comes from `InspectConfig`. `AssetName(tag, platform)` must be a
 trusted, pure, deterministic, offline function returning the exact uploaded
 basename. It may be called repeatedly, including for previously installed
@@ -317,14 +329,19 @@ Use `Recover(ctx, cfg)` to reconcile a pending transition without a network
 request or an external verification tool. It rechecks signed release evidence
 and compares installed bytes with the authenticated archive. It can finish
 authorized activation or cancel an update whose pending version was never
-published and whose active and retained previous versions still verify. A
-verified confirmed installation is unchanged. An absent installation is not
-enrolled by Recover. If evidence is insufficient or the layout contradicts
-the record, Recover refuses to change it.
+published and whose active and retained previous versions still verify. With
+rollback intent, Recover verifies both versions against the current trust
+policy. It cancels the intent if `current` still selects the confirmed
+version, or confirms the swapped pair if `current` already selects the
+retained version. It never switches `current` for a rollback and keeps both
+versions and their evidence. A verified confirmed installation is unchanged.
+An absent installation is not enrolled by Recover. If evidence is insufficient
+or the layout contradicts the record, Recover refuses to change it.
 
-Both operations can return an error after a visible change. Always call
-`Inspect` after an error before choosing what to do next; inspection describes
-layout, not authenticity. Use `errors.Is` for existing error identities.
+All three operations can return an error after a visible change. Always call
+`InspectInstallation` after an error before choosing what to do next;
+inspection describes layout, not authenticity. Use `errors.Is` for error
+identities rather than matching messages.
 An error saying activation was confirmed but evidence retirement failed
 means the new version is already confirmed. Retrying Recover with unchanged
 policy revalidates the confirmed installation and does not guess whether
@@ -334,18 +351,56 @@ to force recovery.
 The active and previous versions retain their original compressed archives,
 signed manifests and signatures for offline verification (at most 32 MiB plus
 bounded signing material per version). A pending update can temporarily add a
-third copy of that evidence. After confirmation only the oldest version's
-verified evidence is eligible for retirement, not its payload. The library
-does not scan for or prune old payloads, unregistered entries, or leftover
-staging or evidence. Budget for those files and for download and staging
+third copy of that evidence. After an update is confirmed, only the oldest
+version's verified evidence is eligible for retirement, not its payload. The
+library does not scan for or prune old payloads, unregistered entries, or
+leftover staging or evidence. Budget for those files and for download and staging
 space. See the [compilable example](example_test.go) and [security
 policy](SECURITY.md#managed-installation-boundary).
 
+### Explicit rollback to the retained version
+
+Use `Rollback(ctx, cfg, fromTag, toTag)` to switch an already confirmed
+installation to its one retained previous version. Use
+`InspectInstallation(cfg.InspectConfig)` to display the active and previous
+tags, even after restarting the consumer. Require `Managed` with a retained
+tag and obtain approval for that exact pair. Pass the approved original tag
+strings: `fromTag` is the active tag, `toTag` is the previous tag. Do not
+normalize the tags, infer approval from inspection, or silently retry with
+a different pair. See [ExampleRollback](example_test.go).
+
+Install downloads an authenticated archive for enrollment or an update to a
+strictly newer release. Recover reconciles an authorized transition already
+on disk; it is not a new request to change versions. Rollback exchanges the
+confirmed and retained tags, revalidating the exact pair under lock and
+verifying both versions against current trust policy without HTTP. It
+preserves both versions and their signed evidence. For example, after installing A and updating to B,
+rollback from B to A retains B. Install of the retained B refuses without
+HTTP (the occupied destination matches `os.ErrExist` with
+`errors.Is`). To return to B, separately approve Rollback from A to B.
+You can still Install a newer C at a vacant destination; its previous tag
+will be whichever version was active when C was installed. Older payloads
+that are not the registered previous version are not rollback targets.
+
+A missing or stale confirmed pair matches `ErrRollbackUnavailable`.
+Other errors, including invalid configuration, a contradictory layout and
+failed evidence verification, are not approval to retry or change the
+requested tags. When inspection reports `RecoveryRequired`, use Recover.
+For rollback intent it keeps the source active if the switch did not happen,
+or confirms the exchange if it did. Old readers fail closed on rollback
+intent; use a rollback-aware build to recover it. Confirmed records remain
+schema 2 with no new field.
+
+Rollback does not back up or restore user data, reverse migrations, execute
+a program, or restart a running consumer. The consumer owns rollback approval,
+data compatibility and migration decisions, as well as deciding when to
+restart or run the selected executable.
+
 ## Build policy for consumers
 
-For Install and Recover, build natively on macOS ARM64 with `CGO_ENABLED=1`,
-a C compiler and the macOS SDK. At runtime use an ordinary, non-elevated
-account, trusted and stable ancestors and one local writable APFS volume
+For Install, Recover and Rollback, build natively on macOS ARM64 with
+`CGO_ENABLED=1`, a C compiler and the macOS SDK. At runtime use an ordinary,
+non-elevated account, trusted and stable ancestors and one local writable APFS volume
 with ownership enabled. The direct parents of Home and Launcher must
 already exist as physical directories owned by that account and not writable
 by group or others. Checked entries must not have extended ACLs. Locking
@@ -356,11 +411,12 @@ unpublished staging or retry evidence retirement on a confirmed installation.
 A process kill is not a power-loss test; there is no power-loss durability
 guarantee.
 
-Install and Recover return an error matching `errors.ErrUnsupported` on
-other targets (including iOS ARM64) and on macOS ARM64 builds without cgo.
+Install, Recover and Rollback return an error matching
+`errors.ErrUnsupported` on other targets (including iOS ARM64) and on
+macOS ARM64 builds without cgo.
 On macOS ARM64 and Linux, no-cgo builds still support `Check`, `Download`,
-`DownloadAuthenticated` and `Inspect`; Windows supports `Check` but neither
-downloads nor inspection.
+`DownloadAuthenticated`, `Inspect` and `InspectInstallation`; Windows supports
+`Check` but neither downloads nor inspection.
 
 ## Development
 
@@ -379,13 +435,16 @@ GOPROXY=off go test -race ./...
 The [CI workflow](.github/workflows/ci.yml) runs the existing Ubuntu checks
 and uses a native macOS ARM64 runner to verify ACLs, APFS preparation,
 extraction and Mach-O validation with cgo, including a race run. It checks
-explicit PASS markers for public installation, crash recovery and the
-post-confirmation cleanup error. It also builds and tests without cgo and
-requires PASS markers for unsupported preparation and installation.
+explicit PASS markers for public installation, crash recovery, the
+post-confirmation cleanup error, and rollback lifecycle, contention and
+refusal cases. It also builds and tests without cgo and requires PASS
+markers for unsupported preparation and installation.
 
 Crash tests kill the Go test subprocess at controlled boundaries on APFS,
-check cross-process exclusion and run Recover twice without network access.
-They do not interrupt individual filesystem calls or simulate power loss.
+including within public Install before version publication and within public
+Rollback before confirmation. They check cross-process exclusion and run
+Recover twice without network access. They do not interrupt individual
+filesystem calls or simulate power loss.
 CI uses synthetic fixtures, not real installs or live release checks.
 Validate consumer layouts and target volumes locally or in SkeleLab,
 including APFS with ownership disabled and, before enabling Windows

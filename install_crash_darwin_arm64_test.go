@@ -70,11 +70,28 @@ func TestInstallationCrashRecovery(t *testing.T) {
 			if err != nil && (!tc.initial || !errors.Is(err, os.ErrNotExist)) {
 				t.Fatal(err)
 			}
+			earlyUpdate := tc.boundary == "update_staged" || tc.boundary == "update_intent"
+			recordPath := filepath.Join(cfg.Home, "state", installationRecordName)
+			currentPath := filepath.Join(cfg.Home, "current")
+			var originalRecord, originalCurrent os.FileInfo
+			if earlyUpdate {
+				assertInstalled(t, cfg, crashActive, crashOldest)
+				originalRecord, err = os.Lstat(recordPath)
+				mustWorkspace(t, err)
+				originalCurrent, err = os.Lstat(currentPath)
+				mustWorkspace(t, err)
+			}
 			kill := startInstallationCrashChild(t, tc.boundary, crashChildFixture{cfg.InspectConfig, cfg.PublicKey, bodies})
 
 			paused := snapshotEvidenceFixture(t, root)
-			recordPath := filepath.Join(cfg.Home, "state", installationRecordName)
-			currentPath := filepath.Join(cfg.Home, "current")
+			if earlyUpdate {
+				assertActivationLinkIdentity(t, recordPath, originalRecord, tc.pending == "")
+				assertActivationLinkIdentity(t, currentPath, originalCurrent, true)
+				assertActivationLinkIdentity(t, cfg.Launcher, launcher, true)
+				if tc.pending == "" && paused[recordPath] != before[recordPath] {
+					t.Fatal("staging changed the confirmed record before intent")
+				}
+			}
 			for path, value := range before {
 				if path != recordPath && path != currentPath && paused[path] != value {
 					t.Errorf("child changed existing entry %q", path)
@@ -115,7 +132,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 			assertCrashStaging(t, cfg, tc.boundary)
 
 			denyInstallNetwork(t)
-			if tc.name == "initial_published" || tc.name == "update_published" {
+			if earlyUpdate || tc.name == "initial_published" || tc.name == "update_published" {
 				// Check each inode independently: both public calls try the parent
 				// lock first, so their errors alone cannot prove the Home lock.
 				assertPublicationLocked(t, root)
@@ -202,7 +219,10 @@ func assertCrashStaging(t *testing.T, cfg InstallConfig, boundary string) {
 			}
 			assertPreparedNames(t, staging[0], filepath.Base(nested[0]), "state", "versions")
 		} else {
-			assertPreparedNames(t, filepath.Join(staging[0], crashTarget), preparedEvidenceDir, "LICENSE", cfg.Executable)
+			dir, err := os.Open(staging[0])
+			mustWorkspace(t, err)
+			defer dir.Close()
+			mustWorkspace(t, reauthorizePreparedVersion(t.Context(), dir, cfg.preparedPolicy().forInstallationTag(crashTarget)))
 			if _, err := os.Lstat(filepath.Join(cfg.Home, "versions", crashTarget)); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("pending version already published: %v", err)
 			}
@@ -265,7 +285,7 @@ func startInstallationCrashChild(t *testing.T, boundary string, fixture crashChi
 func TestInstallationCrashChild(t *testing.T) {
 	// Only the self-exec command supplies the boundary and the readiness pipe.
 	if n := len(os.Args); n < 3 || os.Args[n-2] != "--" {
-		t.Skip("only run by TestInstallationCrashRecovery")
+		t.Skip("only run by the crash recovery tests")
 	}
 	boundary := os.Args[len(os.Args)-1]
 	ready := os.NewFile(3, "crash readiness pipe")
@@ -287,6 +307,27 @@ func TestInstallationCrashChild(t *testing.T) {
 	cfg := InstallConfig{InspectConfig: fixture.Layout, Owner: "example", Repository: "tools",
 		PublicKey: fixture.PublicKey, AssetName: installAssetName, Notices: []string{"LICENSE"}}
 	ctx := t.Context()
+	switch boundary {
+	case "update_staged", "update_intent":
+		requests := serveInstallReleases(t, fixture.Releases)
+		observeUpdatePublication = func(intentSynced bool) {
+			if intentSynced == (boundary == "update_intent") {
+				if got := requests.Load(); got != 4 {
+					t.Fatalf("child made %d release requests; want 4 before interruption", got)
+				}
+				stop()
+			}
+		}
+		t.Fatalf("public Install returned without interruption: %v", Install(ctx, cfg, crashTarget))
+	case "rollback_intent", "rollback_switched":
+		denyInstallNetwork(t)
+		observeRollback = func(currentSwitched bool) {
+			if currentSwitched == (boundary == "rollback_switched") {
+				stop()
+			}
+		}
+		t.Fatalf("public Rollback returned without interruption: %v", Rollback(ctx, cfg, rollbackSecond, rollbackFirst))
+	}
 	policy := cfg.preparedPolicy().forInstallationTag(crashTarget)
 	denyInstallNetwork(t)
 	transport := downloadTransport(func(req *http.Request) (*http.Response, error) {
@@ -300,44 +341,27 @@ func TestInstallationCrashChild(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
 	})
-	if boundary == "update_staged" || boundary == "update_intent" {
-		mustWorkspace(t, withLockedInstallation(ctx, cfg.InspectConfig, func(tx *lockedInstallation) error {
-			record, status, err := tx.validate(ctx, policy)
-			mustWorkspace(t, err)
-			if status != Managed {
-				t.Fatalf("before staging: got %v; want Managed", status)
-			}
-			return stageInstallationVersion(ctx, tx.home, tx.device, policy, transport, func() error {
-				if boundary == "update_intent" {
-					record.Pending = crashTarget
-					mustWorkspace(t, writeInstallationRecord(cfg.InspectConfig, cfg.Home, tx.device, record))
-				}
-				return stop()
-			})
-		}))
-	} else {
-		mustWorkspace(t, withInstallationPublication(ctx, cfg.InspectConfig, policy, transport, func(tx *lockedInstallation) error {
-			if boundary == "published" {
-				return stop()
-			}
-			record, status, err := tx.validate(ctx, policy)
-			mustWorkspace(t, err)
-			if status != RecoveryRequired {
-				t.Fatalf("after publication: got %v; want RecoveryRequired", status)
-			}
-			switch boundary {
-			case "initial_launcher":
-				mustWorkspace(t, tx.activateInitialLauncher(false))
-			case "update_switched", "update_confirmed":
-				mustWorkspace(t, tx.switchInstallationCurrent(record))
-				if boundary == "update_confirmed" {
-					mustWorkspace(t, tx.confirmActivation(record))
-				}
-			default:
-				t.Fatalf("did not stop at %q", boundary)
-			}
+	mustWorkspace(t, withInstallationPublication(ctx, cfg.InspectConfig, policy, transport, func(tx *lockedInstallation) error {
+		if boundary == "published" {
 			return stop()
-		}))
-	}
+		}
+		record, status, err := tx.validate(ctx, policy)
+		mustWorkspace(t, err)
+		if status != RecoveryRequired {
+			t.Fatalf("after publication: got %v; want RecoveryRequired", status)
+		}
+		switch boundary {
+		case "initial_launcher":
+			mustWorkspace(t, tx.activateInitialLauncher(false))
+		case "update_switched", "update_confirmed":
+			mustWorkspace(t, tx.switchInstallationCurrent(record))
+			if boundary == "update_confirmed" {
+				mustWorkspace(t, tx.confirmActivation(record))
+			}
+		default:
+			t.Fatalf("did not stop at %q", boundary)
+		}
+		return stop()
+	}))
 	t.Fatal("crash child returned without being killed")
 }

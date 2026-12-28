@@ -51,8 +51,10 @@ These are not measurements of a published application.
 ## Not shipped
 
 UPDATE-003 adds managed installation, activation and offline recovery on
-macOS ARM64 with cgo. The APIs are not in v0.2.0; there is no release target
-here. Explicit rollback is not part of crash recovery.
+macOS ARM64 with cgo. UPDATE-003D adds public version inspection and explicit
+offline rollback to the retained previous version on that same build. Rollback
+requires separate approval and is not part of crash recovery. These APIs are
+not in v0.2.0; there is no release target here.
 
 Windows support for both download operations is deferred to a separate increment. Validate
 private file access with SkeleLab before enabling it. `Check` is unaffected.

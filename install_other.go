@@ -14,3 +14,7 @@ func install(context.Context, InstallConfig, string) error {
 func recoverInstallation(context.Context, InstallConfig) error {
 	return errors.ErrUnsupported
 }
+
+func rollback(context.Context, InstallConfig, string, string) error {
+	return errors.ErrUnsupported
+}
