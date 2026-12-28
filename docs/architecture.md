@@ -63,3 +63,39 @@ lookup before any temporary file is created:
    Only successful handoff produces a nonzero opaque authenticated result.
 
 All calls leave GitHub metadata untrusted. See the [security boundary](../SECURITY.md).
+
+## Private preparation (internal only)
+
+Preparation lends a validated payload to a synchronous internal callback for
+a future Install. It does not publish or retain the payload, execute code,
+change the active installation, or write new installation metadata.
+
+1. For an existing managed installation, lock Home and revalidate the layout
+   and access before creating a private workspace on its volume. This path
+   requires Darwin ARM64 with the cgo ACL bridge, an ordinary user, a local
+   writable APFS volume with ownership enabled, and trusted, stable
+   ancestors. It rejects extended ACLs, including inheritable entries, and
+   does not repair permissions or ownership. Exclusion is cooperative, not
+   protection against a hostile process running as the same user.
+2. Authenticate the exact release into that workspace. The consumer supplies
+   the product, repository, pinned key, original tag and naming convention
+   for `darwin_arm64`; neither the installation record nor release metadata
+   supplies trust policy. The signed manifest must cover that exact basename.
+   The download limit is capped at the extraction limit (32 MiB).
+3. Recheck the archive bytes and extract only the expected executable and
+   notices from bounded flat gzip USTAR into a separate private payload
+   directory. Require a thin little-endian ARM64 Mach-O executable with an
+   explicit macOS build-version command. This bounded header check does not
+   verify that macOS will load or run the file.
+4. Lend the payload only after validation. The callback must finish all use
+   before returning. Workspace cleanup runs under the lock on success and
+   failure; cleanup errors are reported. The downloader retains its
+   cancellation contract for blocked temporary-file setup.
+
+A future Install needs separate evidence before it can activate or recover.
+It needs provenance tying each installed version to its verified release,
+artifact and trusted key; a durable transition that can distinguish the old
+and new active versions after a crash; and an explicit rollback policy that
+can verify any retained target under the applicable trust policy.
+Authenticity alone is not freshness, and the current layout record does not
+establish origin. No schema fields are reserved here.
