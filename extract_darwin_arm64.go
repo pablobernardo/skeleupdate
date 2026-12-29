@@ -25,14 +25,6 @@ const (
 	preparedTarRecord  = 20 * preparedTarBlock
 )
 
-// extractPrepared borrows a private staging directory within withPreparationDir.
-// The caller obtains artifact through downloadAuthenticated in the same operation,
-// owns cleanup, and must not use staged output if extraction fails.
-func extractPrepared(ctx context.Context, artifact AuthenticatedArtifact, dir, executable string, notices []string) error {
-	_, err := extractPreparedSnapshot(ctx, artifact, dir, executable, notices)
-	return err
-}
-
 func preparedPayloadNames(executable string, notices []string) (map[string]bool, error) {
 	if len(notices) > maxPreparedNotices {
 		return nil, ErrInvalidConfig

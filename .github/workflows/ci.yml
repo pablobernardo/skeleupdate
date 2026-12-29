@@ -57,9 +57,9 @@ jobs:
           for case_name in \
             TestPreparationRejectsInheritedACL \
             TestPreparationWorkspace \
-            TestWithPreparedVersion/borrows_prepared_version \
-            TestExtractPrepared/SkeleFoo_release_layout \
-            TestWithPreparedVersion/fat_Mach-O \
+            TestPrepareInstallationVersion/stages_signed_version \
+            TestExtractPreparedSnapshot/SkeleFoo_release_layout \
+            TestPrepareInstallationVersion/fat_Mach-O \
             TestInstallAndRecover \
             TestInstallationCrashRecovery/initial_private \
             TestInstallationCrashRecovery/initial_published \

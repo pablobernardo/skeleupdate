@@ -66,9 +66,8 @@ All calls leave GitHub metadata untrusted. See the [security boundary](../SECURI
 
 ## Private preparation (internal only)
 
-The payload-only path lends a validated payload to a synchronous internal
-callback. It does not publish or retain the payload, execute code, change
-the active installation, or write new installation metadata.
+Installation stages an authenticated version before publication. Preparation
+never executes the payload or changes the active installation.
 
 1. For an existing managed installation, lock Home and revalidate the layout
    and access before creating a private workspace on its volume. This path
@@ -87,14 +86,14 @@ the active installation, or write new installation metadata.
    directory. Require a thin little-endian ARM64 Mach-O executable with an
    explicit macOS build-version command. This bounded header check does not
    verify that macOS will load or run the file.
-4. Lend the payload only after validation. The callback must finish all use
-   before returning. Workspace cleanup runs under the lock on success and
-   failure; cleanup errors are reported. The downloader retains its
-   cancellation contract for blocked temporary-file setup.
+4. Retain the evidence and reauthorize the staged tree before publication.
+   Workspace cleanup runs under the lock on success and failure; cleanup
+   errors are reported. The downloader retains its cancellation contract
+   for blocked temporary-file setup.
 
 ### Installation evidence and offline reauthorization
 
-The separate Darwin ARM64 installation preparation path stages a version in
+The Darwin ARM64 installation preparation path stages a version in
 a caller-owned private workspace. It reuses the authenticated download and
 archive parser, and adds a fixed `.skeleupdate-evidence` directory (mode
 0700) inside the unpublished version. It contains the original
@@ -102,7 +101,7 @@ archive parser, and adds a fixed `.skeleupdate-evidence` directory (mode
 used for extraction (`archive.tar.gz`), each mode 0600. The archive costs at
 most 32 MiB per version, plus the bounded manifest and signature. Keeping
 the archive avoids relying on unsigned hashes of extracted files. Public
-downloads and payload-only preparation do not retain this evidence.
+downloads do not retain this evidence.
 
 The read-only reauthorization helper takes an open parent directory and
 trusted consumer policy for the exact tag. It verifies the manifest
