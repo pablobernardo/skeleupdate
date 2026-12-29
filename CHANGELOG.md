@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.0
+
+Adds [`EnrollLocal`](README.md#enroll-from-local-release-materials) for an
+authenticated first installation on macOS ARM64 with cgo and local APFS.
+Supply the exact stable tag, the release archive, signed checksum manifest
+and an independently pinned product key. Enrollment makes no network requests,
+refuses existing installations and never executes the payload. Offline recovery
+uses retained evidence and does not need the original files.
+
 ## v0.4.0
 
 Adds `InspectForUpdate` for read-only update previews. It reports whether

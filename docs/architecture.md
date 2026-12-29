@@ -69,20 +69,22 @@ All calls leave GitHub metadata untrusted. See the [security boundary](../SECURI
 Installation stages an authenticated version before publication. Preparation
 never executes the payload or changes the active installation.
 
-1. For an existing managed installation, lock Home and revalidate the layout
-   and access before creating a private workspace on its volume. This path
-   requires Darwin ARM64 with the cgo ACL bridge, an ordinary user, a local
-   writable APFS volume with ownership enabled, and trusted, stable
-   ancestors. It rejects extended ACLs, including inheritable entries, and
+1. Lock the installation and check layout and access before creating a private
+   workspace on its volume. This path requires Darwin ARM64 with the cgo ACL
+   bridge, an ordinary user, a local writable APFS volume with ownership
+   enabled, and trusted, stable ancestors. It rejects extended ACLs, including inheritable entries, and
    does not repair permissions or ownership. Exclusion is cooperative, not
    protection against a hostile process running as the same user.
-2. Authenticate the exact release into that workspace. The consumer supplies
-   the product, repository, pinned key, original tag and naming convention
-   for `darwin_arm64`; neither the installation record nor release metadata
-   supplies trust policy. The signed manifest must cover that exact basename.
-   The download limit is capped at the extraction limit (32 MiB).
-3. Recheck the archive bytes and extract only the expected executable and
-   notices from bounded flat gzip USTAR into a separate private payload
+2. Authenticate the exact release into that workspace. Install uses the
+   authenticated downloader; EnrollLocal reads bounded materials through an
+   open source directory without HTTP. The consumer supplies the product,
+   repository, pinned key, original tag and naming convention for
+   `darwin_arm64`; neither the installation record nor the source supplies
+   trust policy. The signed manifest must cover that exact basename. EnrollLocal
+   checks the digest before writing the archive to the workspace. Both paths
+   cap compressed input at 32 MiB.
+3. Recheck the private archive bytes and extract only the expected executable
+   and notices from bounded flat gzip USTAR into a separate private payload
    directory. Require a thin little-endian ARM64 Mach-O executable with an
    explicit macOS build-version command. This bounded header check does not
    verify that macOS will load or run the file.
@@ -94,14 +96,15 @@ never executes the payload or changes the active installation.
 ### Installation evidence and offline reauthorization
 
 The Darwin ARM64 installation preparation path stages a version in
-a caller-owned private workspace. It reuses the authenticated download and
-archive parser, and adds a fixed `.skeleupdate-evidence` directory (mode
-0700) inside the unpublished version. It contains the original
+a caller-owned private workspace. Local and remote acquisition share the
+archive parser and retain evidence in a fixed `.skeleupdate-evidence` directory
+(mode 0700) inside the unpublished version. It contains the original
 `SHA256SUMS`, `SHA256SUMS.minisig`, and the same verified compressed bytes
 used for extraction (`archive.tar.gz`), each mode 0600. The archive costs at
 most 32 MiB per version, plus the bounded manifest and signature. Keeping
 the archive avoids relying on unsigned hashes of extracted files. Public
-downloads do not retain this evidence.
+downloads do not retain this evidence. After local enrollment publishes the
+pending version, recovery needs no access to the original source directory.
 
 The read-only reauthorization helper takes an open parent directory and
 trusted consumer policy for the exact tag. It verifies the manifest
@@ -132,7 +135,8 @@ not protection from a hostile process running as the same user.
 
 - Enrollment stages a complete private sibling Home with signed version
   evidence, the initial pending record and `current`. It publishes that inode
-  with Darwin's exclusive rename and leaves Launcher absent.
+  with Darwin's exclusive rename and leaves Launcher absent. EnrollLocal
+  requires both Home and Launcher to be absent and never takes the update path.
 - Update requires a confirmed, bound schema 2 installation, reauthorizes
   the active and any retained previous version offline, and requires a
   strictly newer stable tag and a vacant destination. It syncs the staged
@@ -153,12 +157,13 @@ pruned. No file is executed.
 ### Locked activation and reconciliation
 
 [Install and Recover](../README.md#install-and-recover-a-managed-installation)
-use the same consumer policy, embedding the inspection layout and supplying
-repository, key, asset selector, notice names and size limit. Install uses
-the existing authenticated transport defaults and invokes activation as the
-locked publication continuation. Recover only acquires the installation locks
-and invokes activation in recovery mode; it does not stage or publish a
-version and never calls the downloader.
+and [EnrollLocal](../README.md#enroll-from-local-release-materials) use the
+same consumer policy: inspection layout, repository, key, asset selector,
+notice names and size limit. Install and EnrollLocal invoke activation as the
+locked publication continuation. Extraction, evidence retention and activation
+do not reopen the local source. Recover acquires the locks and invokes
+activation in recovery mode; it does not stage or publish a version and never
+calls the downloader.
 
 The shared activation step validates the visible transition and reauthorizes
 every registered version that must be present using trusted policy and

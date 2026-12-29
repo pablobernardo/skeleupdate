@@ -15,9 +15,10 @@ checks that the exact asset you expect is listed as uploaded. Choose a download 
 
 Neither download operation installs or executes the file. Managed updates were
 introduced in v0.3.0. Use [inspection](#inspect-a-managed-installation) on macOS or Linux.
-[Installation and offline recovery](#install-and-recover-a-managed-installation)
-and [explicit rollback](#explicit-rollback-to-the-retained-version) require
-macOS ARM64, cgo and a writable local APFS volume with ownership enabled.
+[Managed installation](#install-and-recover-a-managed-installation),
+[offline first installation](#enroll-from-local-release-materials), recovery and
+[explicit rollback](#explicit-rollback-to-the-retained-version) require macOS
+ARM64, cgo and a writable local APFS volume with ownership enabled.
 Your application controls configuration, trust, approval and data compatibility.
 
 [Documentation](docs/README.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
@@ -25,10 +26,10 @@ Your application controls configuration, trust, approval and data compatibility.
 ## Install
 
 Use Go 1.27.5 or later. Check [GitHub Releases](https://github.com/pablobernardo/skeleupdate/releases)
-for published versions. This example pins v0.4.0:
+for published versions. To pin v0.5.0:
 
 ```sh
-go get github.com/pablobernardo/skeleupdate@v0.4.0
+go get github.com/pablobernardo/skeleupdate@v0.5.0
 ```
 
 ## Check for an update
@@ -195,6 +196,11 @@ the final files. Upload them with the unchanged manifest and
 releases are recommended, not required. Never sign a second manifest for
 the same identity: publish a new tag instead. Use modern prehashed Ed25519
 (`ED`), not legacy `-l` or SLH-DSA. Keep the whole signature within 4096 bytes.
+
+When generating a key with Minisign [2.0.0](https://github.com/jedisct1/minisign/releases/tag/2.0.0)
+or [2.0.1](https://github.com/jedisct1/minisign/releases/tag/2.0.1), use
+`minisign -G -E` to select Ed25519 instead of the SLH-DSA default. The project's
+CLI interoperability tests cover Minisign 0.12 only.
 
 **Consumer:** provide an `AuthenticatedDownloadConfig` containing the ordinary
 `DownloadConfig`, the product token and the independently pinned public key
@@ -376,17 +382,30 @@ policy](SECURITY.md#managed-installation-boundary).
 
 ### Enroll from local release materials
 
-Call `EnrollLocal(ctx, cfg, tag, directory)` for a first installation without
-HTTP. Pass the exact stable tag and a directory containing the original
-archive selected by `cfg.AssetName(tag, "darwin_arm64")`, `SHA256SUMS`, and
-`SHA256SUMS.minisig`. Supply the trust policy independently of those files.
-Pass a clean directory path (as defined by `filepath.Clean`). The directory
-itself and the three files must not be symlinks.
+`EnrollLocal(ctx, cfg, tag, directory)` (added in v0.5.0) is for first
+installation only. It needs no network access or external verification tool.
 
-Enrollment checks for absence under the same lock as Install. It never
-updates, adopts, recovers, downloads, or runs the executable. It leaves the
-source files untouched and retains its own verified evidence, so Recover
-does not need the source directory. Use Install for subsequent remote updates.
+1. Choose the exact stable tag and supply the same trusted `InstallConfig`
+   policy used by Install. Pin the product's key independently of the local
+   files and configure the expected repository, product and asset name.
+2. Provide a clean directory path (as defined by `filepath.Clean`) containing
+   the original archive named by `cfg.AssetName(tag, "darwin_arm64")`,
+   `SHA256SUMS`, and `SHA256SUMS.minisig`. The directory itself must not be a
+   symlink; the three inputs must be regular files, not symlinks.
+3. EnrollLocal checks that both Home and Launcher are vacant under the
+   installation lock, then authenticates the manifest against the pin and
+   exact release identity and checks the archive against the signed digest.
+
+Enrollment refuses existing installations, including legacy and pending
+ones. It does not update, adopt, recover, download, or run the executable.
+It leaves the source files untouched and keeps its own verified evidence:
+if inspection reports `RecoveryRequired`, use Recover with the same trust
+policy, even if the source directory is gone. Use Install for subsequent
+remote updates.
+
+The consumer chooses the release and prepares the paths and inputs. It must
+[establish trust before the first binary runs](SECURITY.md#establish-and-maintain-trust);
+EnrollLocal cannot authenticate the bootstrap program that calls it.
 
 ### Explicit rollback to the retained version
 
