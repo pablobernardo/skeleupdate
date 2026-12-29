@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.0
+
+Adds `InspectForUpdate` for read-only update previews. It reports whether
+an observed layout is administratively compatible with a managed update.
+It does not verify authenticity, indicate whether `Install` is supported on
+the platform, authorize changes, or guarantee installation success. See the
+[managed inspection guide](README.md#inspect-a-managed-installation).
+
 ## v0.3.0
 
 Adds managed updates without changing the existing discovery and download APIs.

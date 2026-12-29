@@ -13,8 +13,8 @@ checks that the exact asset you expect is listed as uploaded. Choose a download 
 - [DownloadAuthenticated](#authenticate-a-release) requires both SHA-256
   integrity and Minisign authentication. It never falls back to `Download`.
 
-Neither download operation installs or executes the file. For managed updates
-in v0.3.0, use [inspection](#inspect-a-managed-installation) on macOS or Linux.
+Neither download operation installs or executes the file. Managed updates were
+introduced in v0.3.0. Use [inspection](#inspect-a-managed-installation) on macOS or Linux.
 [Installation and offline recovery](#install-and-recover-a-managed-installation)
 and [explicit rollback](#explicit-rollback-to-the-retained-version) require
 macOS ARM64, cgo and a writable local APFS volume with ownership enabled.
@@ -25,10 +25,10 @@ Your application controls configuration, trust, approval and data compatibility.
 ## Install
 
 Use Go 1.27.5 or later. Check [GitHub Releases](https://github.com/pablobernardo/skeleupdate/releases)
-for availability. Once v0.3.0 is published, select it with:
+for published versions. This example pins v0.4.0:
 
 ```sh
-go get github.com/pablobernardo/skeleupdate@v0.3.0
+go get github.com/pablobernardo/skeleupdate@v0.4.0
 ```
 
 ## Check for an update
@@ -431,8 +431,8 @@ Install, Recover and Rollback return an error matching
 `errors.ErrUnsupported` on other targets (including iOS ARM64) and on
 macOS ARM64 builds without cgo.
 On macOS ARM64 and Linux, no-cgo builds still support `Check`, `Download`,
-`DownloadAuthenticated`, `Inspect` and `InspectInstallation`; Windows supports
-`Check` but neither downloads nor inspection.
+`DownloadAuthenticated`, `Inspect`, `InspectInstallation` and
+`InspectForUpdate`; Windows supports `Check` but neither downloads nor inspection.
 
 ## Development
 
