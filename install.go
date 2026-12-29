@@ -10,8 +10,8 @@ import (
 var ErrRollbackUnavailable = errors.New("skeleupdate: rollback unavailable")
 
 // InstallConfig defines the consumer's installation layout and pinned release
-// policy. Supply the same policy for Install, EnrollLocal, Recover and Rollback,
-// including for retained versions. Never derive it from release metadata,
+// policy. Supply the same policy for Install, Update, EnrollLocal,
+// Recover and Rollback, including for retained versions. Never derive it from release metadata,
 // local distribution materials or the installation record.
 type InstallConfig struct {
 	InspectConfig
@@ -37,7 +37,29 @@ type InstallConfig struct {
 // an ordinary user and trusted, stable paths on one writable local APFS
 // volume with ownership enabled. Other targets return errors.ErrUnsupported.
 func Install(ctx context.Context, cfg InstallConfig, tag string) error {
-	return install(ctx, cfg, tag)
+	return install(ctx, cfg, nil, tag)
+}
+
+// ErrActiveChanged indicates that the verified active tag differs from the
+// exact source approved for Update.
+var ErrActiveChanged = errors.New("skeleupdate: active tag changed")
+
+// ErrUpdateUnavailable indicates that Update found no eligible confirmed
+// installation. Inspect the layout before deciding how to proceed.
+var ErrUpdateUnavailable = errors.New("skeleupdate: update unavailable")
+
+// Update authenticates and activates only targetTag, a strictly newer stable
+// release, retaining the previously active version for Rollback. Under the
+// installation lock it verifies the installation and requires the original
+// spelling of expectedActiveTag before downloading or staging the target.
+// A mismatch returns ErrActiveChanged without changing the installation.
+// Tag equality does not detect intervening changes back to the same tag (ABA).
+//
+// Update never enrolls, recovers or executes the product. As with Install,
+// inspect after errors: publication or activation may already be visible.
+// See Install for platform and filesystem requirements.
+func Update(ctx context.Context, cfg InstallConfig, expectedActiveTag, targetTag string) error {
+	return install(ctx, cfg, &expectedActiveTag, targetTag)
 }
 
 // EnrollLocal authenticates and installs the exact stable tag from directory.

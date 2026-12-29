@@ -327,7 +327,21 @@ does not adopt occupied paths or legacy records. The stable launcher points
 through `Home/current`, which selects the effective version. The previously
 active version is retained. The library never executes any file.
 
-Use the same `InstallConfig` for Install, EnrollLocal, Recover and Rollback.
+Use `Update(ctx, cfg, expectedActiveTag, targetTag)` when approval is for an
+exact transition. Pass the original active and destination tags approved by
+the caller. Under the installation lock, Update revalidates the confirmed
+installation and its evidence and checks the active tag **before** downloading
+or staging the exact, strictly newer stable target. It retains the displaced
+active version for rollback. It never enrolls, recovers, retries or retargets.
+
+A different active spelling matches `ErrActiveChanged` without changing the
+installation. Inspect again and obtain fresh approval. Absent, legacy or
+pending installations are not eligible (`ErrUpdateUnavailable`); filesystem
+and evidence checks can also return their own errors. This check binds
+versions, not installation history: A → B → A (ABA) still matches A, even
+if the retained version changed.
+
+Use the same `InstallConfig` for Install, Update, EnrollLocal, Recover and Rollback.
 It embeds the `InspectConfig` you pass to `InspectInstallation`. Supply the
 owner, repository and independently pinned Minisign public key as in
 [authenticated download](#authenticate-a-release).
@@ -400,8 +414,8 @@ Enrollment refuses existing installations, including legacy and pending
 ones. It does not update, adopt, recover, download, or run the executable.
 It leaves the source files untouched and keeps its own verified evidence:
 if inspection reports `RecoveryRequired`, use Recover with the same trust
-policy, even if the source directory is gone. Use Install for subsequent
-remote updates.
+policy, even if the source directory is gone. Use Update for subsequent
+remote updates authorized for an exact pair.
 
 The consumer chooses the release and prepares the paths and inputs. It must
 [establish trust before the first binary runs](SECURITY.md#establish-and-maintain-trust);

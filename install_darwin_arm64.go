@@ -2,17 +2,28 @@
 
 package skeleupdate
 
-import "context"
+import (
+	"context"
 
-func install(ctx context.Context, cfg InstallConfig, tag string) error {
+	"golang.org/x/mod/semver"
+)
+
+func install(ctx context.Context, cfg InstallConfig, expected *string, tag string) error {
 	if err := checkEvidenceSupport(ctx); err != nil {
 		return err
 	}
 	if cfg.AssetName == nil {
 		return ErrInvalidConfig
 	}
+	if expected != nil {
+		for _, version := range []string{*expected, tag} {
+			if !installationTag(version) || semver.Prerelease(fullVersion(version)) != "" {
+				return ErrInvalidVersion
+			}
+		}
+	}
 	policy := cfg.preparedPolicy().forInstallationTag(tag)
-	return withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, func(tx *lockedInstallation) error {
+	return withInstallationPublication(ctx, cfg.InspectConfig, policy, expected, nil, func(tx *lockedInstallation) error {
 		return tx.activate(ctx, policy, false)
 	})
 }

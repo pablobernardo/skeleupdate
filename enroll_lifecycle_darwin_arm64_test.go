@@ -103,6 +103,9 @@ func TestEnrollLocalRefusesHistoricalInstallation(t *testing.T) {
 	if err := EnrollLocal(t.Context(), cfg, target, origin); !errors.Is(err, os.ErrExist) {
 		t.Errorf("EnrollLocal on a historical layout = %v; want os.ErrExist", err)
 	}
+	assertRollbackRefused(t, cfg, ErrUpdateUnavailable, func() error {
+		return Update(t.Context(), cfg, historical, target)
+	})
 	_, active := assertPublicInstallation(t, cfg.InspectConfig, historical, "")
 	if !os.SameFile(executable, active) || !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) || requests.Load() != 0 {
 		t.Fatalf("enrollment changed the historical layout or made HTTP requests: requests = %d", requests.Load())

@@ -29,7 +29,7 @@ func TestInstallationPublicationContention(t *testing.T) {
 			mustWorkspace(t, syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
 			before := snapshotEvidenceFixture(t, root)
 			policy, _ := release("v3.0.0")
-			err = withInstallationPublication(t.Context(), cfg, policy, downloadTransport(func(*http.Request) (*http.Response, error) {
+			err = withInstallationPublication(t.Context(), cfg, policy, nil, downloadTransport(func(*http.Request) (*http.Response, error) {
 				t.Fatal("contender attempted a request")
 				return nil, nil
 			}), func(*lockedInstallation) error { t.Fatal("contender entered continuation"); return nil })
@@ -57,7 +57,7 @@ func TestInstallationPublicationValidatesUnpublishedIntent(t *testing.T) {
 		}
 		return nil
 	}))
-	err = withInstallationPublication(t.Context(), cfg, policy, downloadTransport(func(*http.Request) (*http.Response, error) {
+	err = withInstallationPublication(t.Context(), cfg, policy, nil, downloadTransport(func(*http.Request) (*http.Response, error) {
 		t.Fatal("publication attempted to download with pending intent")
 		return nil, nil
 	}), func(*lockedInstallation) error { t.Fatal("pending state entered continuation"); return nil })
