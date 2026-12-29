@@ -42,6 +42,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 		{"initial_launcher", "initial_launcher", true, true, RecoveryRequired, crashTarget, crashTarget, crashTarget, "", nil},
 		{"update_staged", "update_staged", false, true, Managed, "", crashActive, crashActive, crashOldest, nil},
 		{"update_intent", "update_intent", false, true, RecoveryRequired, crashTarget, crashActive, crashActive, crashOldest, nil},
+		{"authorized_intent", "update_intent", false, true, RecoveryRequired, crashTarget, crashActive, crashActive, crashOldest, nil},
 		{"update_published", "published", false, true, RecoveryRequired, crashTarget, crashActive, crashTarget, crashActive, nil},
 		{"update_switched", "update_switched", false, true, RecoveryRequired, crashTarget, crashTarget, crashTarget, crashActive, nil},
 		{"update_confirmed", "update_confirmed", false, true, Managed, "", crashTarget, crashTarget, crashActive, nil},
@@ -81,7 +82,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				originalCurrent, err = os.Lstat(currentPath)
 				mustWorkspace(t, err)
 			}
-			kill := startInstallationCrashChild(t, tc.boundary, crashChildFixture{Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey, Releases: bodies})
+			kill := startInstallationCrashChild(t, tc.boundary, crashChildFixture{Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey, Releases: bodies, Authorized: tc.name == "authorized_intent"})
 
 			paused := snapshotEvidenceFixture(t, root)
 			if earlyUpdate {
@@ -140,6 +141,9 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				if err := Install(t.Context(), cfg, crashTarget); !errors.Is(err, syscall.EWOULDBLOCK) {
 					t.Errorf("competing Install = %v; want EWOULDBLOCK", err)
 				}
+				assertRollbackRefused(t, cfg, syscall.EWOULDBLOCK, func() error {
+					return Update(t.Context(), cfg, crashActive, crashTarget)
+				})
 				if err := Recover(t.Context(), cfg); !errors.Is(err, syscall.EWOULDBLOCK) {
 					t.Errorf("competing Recover = %v; want EWOULDBLOCK", err)
 				}
@@ -149,6 +153,11 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				t.Fatal("competing calls or child termination changed the paused state")
 			}
 
+			if tc.status == RecoveryRequired {
+				assertRollbackRefused(t, cfg, ErrUpdateUnavailable, func() error {
+					return Update(t.Context(), cfg, crashActive, crashTarget)
+				})
+			}
 			switch tc.name {
 			case "foreign_launcher":
 				mustWorkspace(t, os.Symlink("foreign", cfg.Launcher))
@@ -234,6 +243,7 @@ type crashChildFixture struct {
 	Layout         InspectConfig
 	PublicKey      string
 	Releases       map[string][]byte
+	Authorized     bool
 	LocalDirectory string
 }
 
@@ -328,6 +338,9 @@ func TestInstallationCrashChild(t *testing.T) {
 				stop()
 			}
 		}
+		if fixture.Authorized {
+			t.Fatalf("public Update returned without interruption: %v", Update(ctx, cfg, crashActive, crashTarget))
+		}
 		t.Fatalf("public Install returned without interruption: %v", Install(ctx, cfg, crashTarget))
 	case "rollback_intent", "rollback_switched":
 		denyInstallNetwork(t)
@@ -351,7 +364,7 @@ func TestInstallationCrashChild(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
 	})
-	mustWorkspace(t, withInstallationPublication(ctx, cfg.InspectConfig, policy, transport, func(tx *lockedInstallation) error {
+	mustWorkspace(t, withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, transport, func(tx *lockedInstallation) error {
 		if boundary == "published" {
 			return stop()
 		}

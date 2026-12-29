@@ -7,7 +7,7 @@ import (
 	"errors"
 )
 
-func install(context.Context, InstallConfig, string) error {
+func install(context.Context, InstallConfig, *string, string) error {
 	return errors.ErrUnsupported
 }
 

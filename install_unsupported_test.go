@@ -26,6 +26,9 @@ func TestInstallAndRecoverUnsupported(t *testing.T) {
 	if err := skeleupdate.Install(t.Context(), cfg, "v1.0.0"); !errors.Is(err, errors.ErrUnsupported) {
 		t.Errorf("Install = %v; want errors.ErrUnsupported", err)
 	}
+	if err := skeleupdate.Update(t.Context(), cfg, "v1.0.0", "v2.0.0"); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("Update = %v; want errors.ErrUnsupported", err)
+	}
 	if err := skeleupdate.Recover(t.Context(), cfg); !errors.Is(err, errors.ErrUnsupported) {
 		t.Errorf("Recover = %v; want errors.ErrUnsupported", err)
 	}

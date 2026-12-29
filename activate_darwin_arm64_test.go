@@ -31,7 +31,7 @@ func TestInstallationActivateContinuation(t *testing.T) {
 			var pending map[string]string
 			var launcher, current os.FileInfo
 			var err error
-			mustWorkspace(t, withInstallationPublication(t.Context(), cfg, policy, transport, func(tx *lockedInstallation) error {
+			mustWorkspace(t, withInstallationPublication(t.Context(), cfg, policy, nil, transport, func(tx *lockedInstallation) error {
 				assertPublicationLocked(t, root)
 				assertPublicationLocked(t, cfg.Home)
 				assertPendingPublication(t, cfg, want)
@@ -89,7 +89,7 @@ func TestInstallationActivationReconciliation(t *testing.T) {
 			}
 			want.Pending = activationTag
 			policy, transport := release(want.Pending)
-			mustWorkspace(t, withInstallationPublication(t.Context(), cfg, policy, transport, nil))
+			mustWorkspace(t, withInstallationPublication(t.Context(), cfg, policy, nil, transport, nil))
 			current := filepath.Join(cfg.Home, "current")
 			versions := filepath.Join(cfg.Home, "versions")
 			switch tc.boundary {

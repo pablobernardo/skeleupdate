@@ -110,7 +110,7 @@ func TestInstallationPublication(t *testing.T) {
 				return transport.RoundTrip(req)
 			})
 			continued := false
-			err := withInstallationPublication(t.Context(), cfg, policy, wrapped, func(tx *lockedInstallation) error {
+			err := withInstallationPublication(t.Context(), cfg, policy, nil, wrapped, func(tx *lockedInstallation) error {
 				continued = true
 				assertPublicationLocked(t, root)
 				assertPublicationLocked(t, cfg.Home)
@@ -214,7 +214,7 @@ func TestInstallationPublicationDownloadCollision(t *testing.T) {
 			before := snapshotEvidenceFixture(t, root)
 			policy, transport := release("v3.0.0")
 			var foreign os.FileInfo
-			err := withInstallationPublication(t.Context(), cfg, policy, downloadTransport(func(req *http.Request) (*http.Response, error) {
+			err := withInstallationPublication(t.Context(), cfg, policy, nil, downloadTransport(func(req *http.Request) (*http.Response, error) {
 				if strings.HasSuffix(req.URL.Path, "/assets/1") {
 					mustWorkspace(t, os.Mkdir(target, 0700))
 					info, err := os.Lstat(target)
@@ -304,7 +304,7 @@ func TestInstallationPublicationContinuationFailure(t *testing.T) {
 			root := filepath.Dir(cfg.Home)
 			failure := errors.New("synthetic continuation failure")
 			var pending map[string]string
-			err := withInstallationPublication(t.Context(), cfg, policy, transport, func(*lockedInstallation) error {
+			err := withInstallationPublication(t.Context(), cfg, policy, nil, transport, func(*lockedInstallation) error {
 				assertPublicationLocked(t, root)
 				assertPublicationLocked(t, cfg.Home)
 				assertPendingPublication(t, cfg, want)
@@ -387,7 +387,7 @@ func TestInstallationPublicationRefusesWithoutMutation(t *testing.T) {
 			policy, _ := release("v3.0.0")
 			tc.change(t, &cfg, &policy)
 			before := snapshotEvidenceFixture(t, root)
-			err := withInstallationPublication(t.Context(), cfg, policy, downloadTransport(func(*http.Request) (*http.Response, error) {
+			err := withInstallationPublication(t.Context(), cfg, policy, nil, downloadTransport(func(*http.Request) (*http.Response, error) {
 				t.Fatal("refusal attempted a request")
 				return nil, nil
 			}), func(*lockedInstallation) error { t.Fatal("refusal entered continuation"); return nil })

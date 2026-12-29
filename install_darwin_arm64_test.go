@@ -139,7 +139,7 @@ func TestInstallAndRecover(t *testing.T) {
 			DownloadConfig: DownloadConfig{Owner: cfg.Owner, Repository: cfg.Repository, MaxBytes: cfg.MaxBytes},
 		},
 	}.forInstallationTag(third)
-	mustWorkspace(t, withInstallationPublication(t.Context(), cfg.InspectConfig, policy, nil, nil))
+	mustWorkspace(t, withInstallationPublication(t.Context(), cfg.InspectConfig, policy, nil, nil, nil))
 	pending := installationRecord{Schema: 2, Product: cfg.Product, Home: cfg.Home, Launcher: cfg.Launcher,
 		Executable: cfg.Executable, Active: second, Previous: first, Pending: third}
 	assertPendingPublication(t, cfg.InspectConfig, pending)
@@ -248,7 +248,7 @@ func TestInstallationRetirementFailureAfterConfirmation(t *testing.T) {
 	policy := cfg.preparedPolicy().forInstallationTag(crashTarget)
 	var before map[string]string
 	var pending installationRecord
-	err := withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, func(tx *lockedInstallation) error {
+	err := withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, nil, func(tx *lockedInstallation) error {
 		record, status, err := tx.validate(ctx, policy)
 		mustWorkspace(t, err)
 		if status != RecoveryRequired {

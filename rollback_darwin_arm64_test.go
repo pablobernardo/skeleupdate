@@ -148,6 +148,9 @@ func TestRollbackRejectsAmbiguousCurrent(t *testing.T) {
 	mustWorkspace(t, Install(ctx, cfg, rollbackSecond))
 	stageRollbackIntent(t, cfg, rollbackThird)
 	denyInstallNetwork(t)
+	assertRollbackRefused(t, cfg, ErrUpdateUnavailable, func() error {
+		return Update(ctx, cfg, rollbackSecond, rollbackThird)
+	})
 	assertRollbackRefused(t, cfg, errInstallationLayout, func() error { return Recover(ctx, cfg) })
 	assertRollbackRefused(t, cfg, errInstallationLayout, func() error {
 		return Rollback(ctx, cfg, rollbackSecond, rollbackFirst)
@@ -173,6 +176,9 @@ func TestInstallRejectsRollbackIntentBeforeProof(t *testing.T) {
 					mustWorkspace(t, Install(ctx, cfg, rollbackFirst))
 					mustWorkspace(t, Install(ctx, cfg, rollbackSecond))
 					stageRollbackIntent(t, cfg, current.tag)
+					assertRollbackRefused(t, cfg, ErrUpdateUnavailable, func() error {
+						return Update(ctx, cfg, rollbackSecond, rollbackThird)
+					})
 					if proof.want == ErrAuthentication {
 						other, _, err := minisign.GenerateEdDSAKey(nil)
 						mustWorkspace(t, err)

@@ -17,7 +17,7 @@ import (
 // boundary only. The optional synchronous continuation runs under the same
 // exclusion, allowing later activation without an unlock/relock gap. After
 // any visible commit, an error leaves the published state for reconciliation.
-func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy preparedVersionPolicy, transport http.RoundTripper, next func(*lockedInstallation) error) error {
+func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy preparedVersionPolicy, expected *string, transport http.RoundTripper, next func(*lockedInstallation) error) error {
 	if err := checkEvidenceSupport(ctx); err != nil {
 		return err
 	}
@@ -27,10 +27,21 @@ func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy 
 	if _, err := policy.payloadNames(); err != nil {
 		return err
 	}
-	return withLockedInstallation(ctx, cfg, func(tx *lockedInstallation) error {
+	// Layout checks also run while opening Home, before the callback.
+	// Never classify a later publication or activation failure as ineligibility.
+	authorized := false
+	err := withLockedInstallation(ctx, cfg, func(tx *lockedInstallation) error {
 		record, status, err := tx.validate(ctx, policy)
 		if err != nil {
 			return err
+		}
+		if expected != nil {
+			if status != Managed {
+				return ErrUpdateUnavailable
+			}
+			if record.Active != *expected {
+				return ErrActiveChanged
+			}
 		}
 		switch status {
 		case Absent:
@@ -39,6 +50,7 @@ func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy 
 			if semver.Compare(fullVersion(policy.release.Tag), fullVersion(record.Active)) <= 0 {
 				return fmt.Errorf("skeleupdate: update must be strictly newer than the active version: %w", ErrInvalidVersion)
 			}
+			authorized = true
 			if err := tx.publishUpdate(ctx, record, policy, transport); err != nil {
 				return err
 			}
@@ -50,6 +62,10 @@ func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy 
 			return errInstallationLayout
 		}
 	})
+	if expected != nil && !authorized && errors.Is(err, errInstallationLayout) {
+		return errors.Join(ErrUpdateUnavailable, err)
+	}
+	return err
 }
 
 func (tx *lockedInstallation) publishInitial(ctx context.Context, policy preparedVersionPolicy, acquire acquireInstallationRelease, next func(*lockedInstallation) error) (err error) {
