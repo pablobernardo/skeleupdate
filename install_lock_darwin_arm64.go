@@ -19,8 +19,8 @@ type lockedInstallation struct {
 	device                           int32
 }
 
-// Acquire the parent before observing occupancy, then the Home inode (shared
-// with payload-only preparation). An enrolling caller locks its private Home
+// Acquire the parent before observing occupancy, then the Home inode.
+// An enrolling caller locks its private Home
 // inode before publication and keeps it locked through the continuation.
 func withLockedInstallation(ctx context.Context, cfg InspectConfig, use func(*lockedInstallation) error) (err error) {
 	if err := checkEvidenceSupport(ctx); err != nil {

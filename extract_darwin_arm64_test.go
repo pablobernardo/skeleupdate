@@ -108,7 +108,7 @@ func updatePreparedTestChecksum(header []byte) {
 	copy(header[148:156], fmt.Sprintf("%06o\x00 ", sum))
 }
 
-func TestExtractPrepared(t *testing.T) {
+func TestExtractPreparedSnapshot(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		entries []preparedEntry
@@ -131,7 +131,7 @@ func TestExtractPrepared(t *testing.T) {
 			}
 			gz := preparedGzip(t, data)
 			artifact, dir := preparedFixture(t, gz)
-			if err := extractPrepared(t.Context(), artifact, dir, tc.entries[0].header.Name, tc.notices); err != nil {
+			if _, err := extractPreparedSnapshot(t.Context(), artifact, dir, tc.entries[0].header.Name, tc.notices); err != nil {
 				t.Fatal(err)
 			}
 			var names []string
@@ -185,7 +185,7 @@ func TestExtractPreparedRejectsInputsAndCollisions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			artifact, dir := preparedFixture(t, good)
-			if err := extractPrepared(t.Context(), artifact, dir, tc.exe, tc.more); !errors.Is(err, ErrInvalidConfig) {
+			if _, err := extractPreparedSnapshot(t.Context(), artifact, dir, tc.exe, tc.more); !errors.Is(err, ErrInvalidConfig) {
 				t.Fatalf("got %v; want ErrInvalidConfig", err)
 			}
 			assertPreparedNames(t, dir)
@@ -205,7 +205,7 @@ func TestExtractPreparedRejectsInputsAndCollisions(t *testing.T) {
 			if err := os.WriteFile(protected, []byte("old"), 0640); err != nil {
 				t.Fatal(err)
 			}
-			if err := extractPrepared(t.Context(), artifact, dir, "skelefoo", nil); !errors.Is(err, os.ErrExist) {
+			if _, err := extractPreparedSnapshot(t.Context(), artifact, dir, "skelefoo", nil); !errors.Is(err, os.ErrExist) {
 				t.Fatalf("got %v; want os.ErrExist", err)
 			}
 			contents, err := os.ReadFile(protected)
@@ -259,7 +259,7 @@ func TestExtractPreparedRejectsUnboundSources(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			artifact, dir := preparedFixture(t, good)
 			tc.alter(t, &artifact)
-			err := extractPrepared(t.Context(), artifact, dir, "skelefoo", nil)
+			_, err := extractPreparedSnapshot(t.Context(), artifact, dir, "skelefoo", nil)
 			if err == nil || tc.want != nil && !errors.Is(err, tc.want) {
 				t.Fatalf("expected source rejection (identity %v), got %v", tc.want, err)
 			}
@@ -270,7 +270,7 @@ func TestExtractPreparedRejectsUnboundSources(t *testing.T) {
 		artifact, dir := preparedFixture(t, good)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if err := extractPrepared(ctx, artifact, dir, "skelefoo", nil); !errors.Is(err, context.Canceled) {
+		if _, err := extractPreparedSnapshot(ctx, artifact, dir, "skelefoo", nil); !errors.Is(err, context.Canceled) {
 			t.Fatalf("got %v; want context.Canceled", err)
 		}
 		assertPreparedNames(t, dir)
@@ -281,7 +281,7 @@ func TestExtractPreparedRejectsUnboundSources(t *testing.T) {
 		if err := os.Symlink(dir, link); err != nil {
 			t.Fatal(err)
 		}
-		if err := extractPrepared(t.Context(), artifact, link, "skelefoo", nil); err == nil {
+		if _, err := extractPreparedSnapshot(t.Context(), artifact, link, "skelefoo", nil); err == nil {
 			t.Fatal("followed destination directory symlink")
 		}
 		assertPreparedNames(t, dir)
@@ -328,7 +328,7 @@ func TestExtractPreparedRejectsArchiveEntries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			data := preparedTar(t, tc.alter(skelefooEntries()[:2]))
 			artifact, dir := preparedFixture(t, preparedGzip(t, data))
-			if err := extractPrepared(t.Context(), artifact, dir, "skelefoo", []string{"LICENSE"}); err == nil {
+			if _, err := extractPreparedSnapshot(t.Context(), artifact, dir, "skelefoo", []string{"LICENSE"}); err == nil {
 				t.Fatal("accepted incompatible archive entry")
 			}
 			assertPreparedNames(t, dir)
@@ -376,7 +376,7 @@ func TestExtractPreparedRejectsArchiveFraming(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			data := preparedTar(t, skelefooEntries()[:1])
 			artifact, dir := preparedFixture(t, preparedGzip(t, tc.alter(data)))
-			if err := extractPrepared(t.Context(), artifact, dir, "skelefoo", nil); err == nil {
+			if _, err := extractPreparedSnapshot(t.Context(), artifact, dir, "skelefoo", nil); err == nil {
 				t.Error("accepted malformed tar framing")
 			}
 			assertPreparedNames(t, dir)
@@ -399,7 +399,7 @@ func TestExtractPreparedRejectsArchiveFraming(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			data := preparedGzip(t, preparedTar(t, skelefooEntries()[:1]))
 			artifact, dir := preparedFixture(t, tc.alter(data))
-			if err := extractPrepared(t.Context(), artifact, dir, "skelefoo", nil); err == nil {
+			if _, err := extractPreparedSnapshot(t.Context(), artifact, dir, "skelefoo", nil); err == nil {
 				t.Fatal("accepted malformed gzip framing")
 			}
 			assertPreparedNames(t, dir)

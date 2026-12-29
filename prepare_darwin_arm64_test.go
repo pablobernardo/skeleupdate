@@ -16,19 +16,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 
 	"aead.dev/minisign"
 )
 
-func TestWithPreparedVersion(t *testing.T) {
+func TestPrepareInstallationVersion(t *testing.T) {
 	const (
-		tag          = "v2.0.0"
+		tag          = "v3.0.0"
 		platform     = "darwin_arm64"
 		base         = "https://api.github.com/repos/example/tools/releases/"
 		identity     = "skeleupdate-v1 github.com/example/tools demo " + tag
-		expectedName = "skelefoo_v2.0.0_darwin_arm64.tar.gz"
+		expectedName = "skelefoo_v3.0.0_darwin_arm64.tar.gz"
 	)
 	name := func(tag, platform string) string { return "skelefoo_" + tag + "_" + platform + ".tar.gz" }
 	callbackErr := errors.New("trusted callback failed")
@@ -41,7 +40,7 @@ func TestWithPreparedVersion(t *testing.T) {
 		missingNotice, tampered  bool
 		large, unsafe, unmanaged bool
 	}{
-		{name: "borrows prepared version", requests: "MSCA"},
+		{name: "stages signed version", requests: "MSCA"},
 		{name: "callback error", want: callbackErr, requests: "MSCA"},
 		{name: "unsafe existing home", unsafe: true, want: os.ErrPermission},
 		{name: "unmanaged layout", unmanaged: true, want: errInstallationLayout},
@@ -49,14 +48,14 @@ func TestWithPreparedVersion(t *testing.T) {
 		{name: "other signed product", comment: "skeleupdate-v1 github.com/example/tools other " + tag, want: ErrAuthentication, requests: "MSC"},
 		{name: "other signed owner", comment: "skeleupdate-v1 github.com/other/tools demo " + tag, want: ErrAuthentication, requests: "MSC"},
 		{name: "other signed repository", comment: "skeleupdate-v1 github.com/example/other demo " + tag, want: ErrAuthentication, requests: "MSC"},
-		{name: "other signed tag", comment: "skeleupdate-v1 github.com/example/tools demo 2.0.0", want: ErrAuthentication, requests: "MSC"},
+		{name: "other signed tag", comment: "skeleupdate-v1 github.com/example/tools demo 3.0.0", want: ErrAuthentication, requests: "MSC"},
 		{name: "wrong pin", wrongPin: true, want: ErrAuthentication, requests: "MSC"},
 		{name: "invalid signature", badSignature: true, want: ErrAuthentication, requests: "MSC"},
 		{name: "other artifact", editRelease: func(c *AuthenticatedDownloadConfig) {
-			c.AssetName = "skelefoo_alt_v2.0.0_darwin_arm64.tar.gz"
+			c.AssetName = "skelefoo_alt_v3.0.0_darwin_arm64.tar.gz"
 		}, want: ErrInvalidConfig},
 		{name: "other platform name", editRelease: func(c *AuthenticatedDownloadConfig) {
-			c.AssetName = "skelefoo_v2.0.0_linux_arm64.tar.gz"
+			c.AssetName = "skelefoo_v3.0.0_linux_arm64.tar.gz"
 		}, want: ErrInvalidConfig},
 		{name: "tampered archive", tampered: true, want: ErrChecksumMismatch, requests: "MSCA"},
 		{name: "missing notice", missingNotice: true, want: tar.ErrHeader, requests: "MSCA"},
@@ -78,7 +77,9 @@ func TestWithPreparedVersion(t *testing.T) {
 		{name: "oversized build tool count", editExecutable: editPreparedTestWord(52, 0xffffffff), want: errPreparedExecutable, requests: "MSCA"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := workspaceFixture(t, nil)
+			cfg, current := workspaceFixture(t)
+			root := filepath.Dir(cfg.Home)
+
 			local := cfg
 			if tc.unmanaged {
 				local.Launcher += "-absent"
@@ -86,6 +87,7 @@ func TestWithPreparedVersion(t *testing.T) {
 			if tc.unsafe {
 				mustWorkspace(t, os.Chmod(cfg.Home, 0720))
 			}
+			before := snapshotEvidenceFixture(t, root)
 			public, private, err := minisign.GenerateEdDSAKey(nil)
 			mustWorkspace(t, err)
 			release := AuthenticatedDownloadConfig{
@@ -139,7 +141,7 @@ func TestWithPreparedVersion(t *testing.T) {
 				case base + "tags/" + tag:
 					requests += "M"
 					body = strings.NewReader(fmt.Sprintf(`{"id":1,"tag_name":%q,"draft":false,"prerelease":false,"assets":[{"id":1,"state":"uploaded","name":%q,"size":%d},{"id":2,"state":"uploaded","name":"SHA256SUMS","size":%d},{"id":3,"state":"uploaded","name":"SHA256SUMS.minisig","size":%d}]}`, tag, release.AssetName, archiveSize, len(manifest), len(signature)))
-					found, err := filepath.Glob(filepath.Join(cfg.Home, ".prepare-*"))
+					found, err := filepath.Glob(filepath.Join(cfg.Home, ".skeleupdate-*"))
 					if err != nil || len(found) != 1 {
 						t.Fatalf("expected one private workspace during lookup: %v, %v", found, err)
 					}
@@ -169,7 +171,12 @@ func TestWithPreparedVersion(t *testing.T) {
 			})
 
 			calls := 0
-			err = withPreparedVersion(ctx, local, release, name, notices, transport, func(payload string) error {
+			policy := preparedVersionPolicy{product: cfg.Product, executable: cfg.Executable, release: release, assetName: name, notices: notices}
+			err = withTestScratch(t, local, current, func(dir string) error {
+				payload, err := prepareInstallationVersion(ctx, dir, policy, transport)
+				if err != nil {
+					return err
+				}
 				calls++
 				if tc.want != nil && tc.want != callbackErr {
 					t.Fatal("rejected input reached the trusted callback")
@@ -179,7 +186,7 @@ func TestWithPreparedVersion(t *testing.T) {
 				}
 				assertPreparationMode(t, workspace, os.ModeDir|0700)
 				assertPreparationMode(t, payload, os.ModeDir|0700)
-				assertPreparedNames(t, payload, "LICENSE", "LICENSE-TEMPLATES", "THIRD_PARTY_NOTICES", cfg.Executable)
+				assertPreparedNames(t, payload, preparedEvidenceDir, "LICENSE", "LICENSE-TEMPLATES", "THIRD_PARTY_NOTICES", cfg.Executable)
 				for i, entry := range entries {
 					path := filepath.Join(payload, entry.header.Name)
 					mode := os.FileMode(0600)
@@ -192,10 +199,8 @@ func TestWithPreparedVersion(t *testing.T) {
 						t.Fatalf("payload %q = %q, %v", path, got, err)
 					}
 				}
-				if err := withPreparationDir(cfg, unexpectedWorkspace(t)); !errors.Is(err, syscall.EWOULDBLOCK) {
-					t.Fatalf("preparation did not hold the Home lock through the callback: %v", err)
-				}
-				assertWorkspacePreserved(t, cfg, filepath.Base(workspace))
+				assertPublicationLocked(t, cfg.Home)
+				assertWorkspacePreserved(t, cfg, before, dir)
 				return tc.want
 			})
 			wantCalls := 0
@@ -205,12 +210,29 @@ func TestWithPreparedVersion(t *testing.T) {
 			if !errors.Is(err, tc.want) || calls != wantCalls || requests != tc.requests {
 				t.Errorf("err = %v, callback calls = %d, requests = %q; want %v, %d, %q", err, calls, requests, tc.want, wantCalls, tc.requests)
 			}
-			assertWorkspacePreserved(t, cfg)
+
+			assertWorkspacePreserved(t, cfg, before)
 			if tc.unsafe {
 				assertPreparationMode(t, cfg.Home, os.ModeDir|0720)
 			}
 		})
 	}
+}
+
+// Exercise the real lock, validation and scratch lifetime without publishing.
+func withTestScratch(t *testing.T, cfg InspectConfig, current preparedVersionPolicy, use func(string) error) error {
+	t.Helper()
+	return withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) (err error) {
+		if _, _, err := tx.validate(t.Context(), current); err != nil {
+			return err
+		}
+		scratch, err := newInstallationScratch(tx.home, tx.device)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, scratch.close()) }()
+		return use(scratch.dir.Name())
+	})
 }
 
 func assertPreparationMode(t *testing.T, path string, want os.FileMode) {
