@@ -11,6 +11,10 @@ func install(context.Context, InstallConfig, string) error {
 	return errors.ErrUnsupported
 }
 
+func enrollLocal(context.Context, InstallConfig, string, string) error {
+	return errors.ErrUnsupported
+}
+
 func recoverInstallation(context.Context, InstallConfig) error {
 	return errors.ErrUnsupported
 }
