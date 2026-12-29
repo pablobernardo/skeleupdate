@@ -86,9 +86,7 @@ func (trust AuthenticatedDownloadConfig) lookupAuthenticated(ctx context.Context
 }
 
 func (trust AuthenticatedDownloadConfig) verifyReleaseManifest(manifest, signature []byte) error {
-	comment, ok := authenticity.Verify(trust.PublicKey, manifest, signature)
-	want := "skeleupdate-v1 github.com/" + trust.Owner + "/" + trust.Repository + " " + trust.Product + " " + trust.Tag
-	if !ok || comment != want {
+	if !authenticity.Verify(trust.PublicKey, manifest, signature, trust.Owner, trust.Repository, trust.Product, trust.Tag) {
 		return ErrAuthentication
 	}
 	return nil

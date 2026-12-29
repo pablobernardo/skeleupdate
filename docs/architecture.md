@@ -77,10 +77,13 @@ lookup before any temporary file is created:
    the bounded signature and manifest, never the main archive first.
 2. [The internal verifier](../internal/authenticity/verify.go) restricts the
    signature profile and uses `aead.dev/minisign` to verify the exact bytes
-   and trusted comment. The untrusted comment has no authority.
-3. Compare the authenticated identity literally with the configured repository,
-   product and tag. Feed the same manifest bytes to the checksum parser.
-   Only successful handoff produces a nonzero opaque authenticated result.
+   and trusted comment. It then compares the authenticated identity literally
+   with the configured owner, repository, product and tag. The untrusted
+   comment has no authority.
+3. The root maps verification failure to `ErrAuthentication` through the same
+   helper used for local acquisition and offline reauthorization. On success,
+   the same manifest bytes go to the checksum parser. Only successful handoff
+   produces a nonzero opaque authenticated result.
 
 All calls leave GitHub metadata untrusted. See the [security boundary](../SECURITY.md).
 
