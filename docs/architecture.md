@@ -30,6 +30,20 @@ without a second release model or a provider interface.
 5. The caller receives a [typed result or an error](../README.md#interpret-the-result),
    never a recommendation based on a failed page.
 
+## From FindUpdate to an exact candidate
+
+[FindUpdate](../find_update.go) shares validation and stable SemVer ranking
+with Check. It examines strictly newer candidates in descending order. The
+adapter lists assets by release ID, not by following remote URLs. It checks
+all pages for a unique uploaded name. A full page without terminal links
+requires another request. Inconsistent links, overlapping pages and exhausted
+budgets are not evidence of absence. GitHub does not provide a snapshot:
+concurrent deletion may move an unseen entry onto an already read page.
+
+Five requests and ten seconds cover both lists together. Unlike Check,
+FindUpdate uses fresh HTTP/1 connections to avoid transparent GET replays.
+Consumers decide compatibility and obtain approval before installation.
+
 ## From Download to a verified temporary file
 
 1. The adapter looks up the exact stable tag and matches unique uploaded
@@ -156,14 +170,19 @@ pruned. No file is executed.
 
 ### Locked activation and reconciliation
 
-[Install and Recover](../README.md#install-and-recover-a-managed-installation)
+[Install, Update and Recover](../README.md#install-and-recover-a-managed-installation)
 and [EnrollLocal](../README.md#enroll-from-local-release-materials) use the
 same consumer policy: inspection layout, repository, key, asset selector,
-notice names and size limit. Install and EnrollLocal invoke activation as the
+notice names and size limit. Install, Update and EnrollLocal invoke activation as the
 locked publication continuation. Extraction, evidence retention and activation
 do not reopen the local source. Recover acquires the locks and invokes
 activation in recovery mode; it does not stage or publish a version and never
 calls the downloader.
+
+Update first requires a confirmed managed installation with revalidated
+evidence. Inside the publication lock it compares the exact active spelling
+and requires a strictly newer stable destination before transfer. A changed
+source is not consent for another pair. This is not a generation check.
 
 The shared activation step validates the visible transition and reauthorizes
 every registered version that must be present using trusted policy and
@@ -208,8 +227,9 @@ installation locks. They check contention from the parent and then use
 public Recover twice to check reconciliation and preservation, including
 private staging, retained evidence and user data. The tests interrupt public
 Install after staging and after synced update intent, both before publishing
-the version. They interrupt public Rollback after synced intent and after
-atomically replacing `current`, before confirmation. A separate concurrency
+the version. They interrupt Update after synced intent. Rollback is tested
+both after synced intent and after atomically replacing `current`, before
+confirmation. A separate concurrency
 test holds one public Rollback inside evidence selection: an overlapping
 request for the same pair cannot acquire the lock, and after the exchange
 its retry is stale. Existing crash cases include the window after confirmation

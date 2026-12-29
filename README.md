@@ -26,11 +26,29 @@ Your application controls configuration, trust, approval and data compatibility.
 ## Install
 
 Use Go 1.27.5 or later. Check [GitHub Releases](https://github.com/pablobernardo/skeleupdate/releases)
-for published versions. To pin v0.5.0:
+for published versions. To pin v0.6.0:
 
 ```sh
-go get github.com/pablobernardo/skeleupdate@v0.5.0
+go get github.com/pablobernardo/skeleupdate@v0.6.0
 ```
+
+## Choose an operation
+
+| What does the caller need? | Operation |
+| --- | --- |
+| Compare with the highest stable release, even if its asset is missing | [Check](#check-for-an-update) returns a status or an error, not an older candidate. |
+| Find the highest newer stable tag with the exact uploaded asset | [FindUpdate](#find-the-highest-newer-release-with-an-asset) can skip a release only after confirming absence. |
+| Inspect an installation before asking for approval | [InspectForUpdate](#inspect-a-managed-installation) reports tags and administrative compatibility, not authority to write. |
+| Enroll an empty destination from trusted local materials | [EnrollLocal](#enroll-from-local-release-materials) works offline and never updates. |
+| Allow either remote enrollment or an upgrade to an exact tag | [Install](#install-and-recover-a-managed-installation) does not bind approval to a particular source version. |
+| Upgrade an existing installation from an approved source tag | [Update](#install-and-recover-a-managed-installation) checks the exact pair under lock. |
+| Reconcile an interrupted transition offline | [Recover](#install-and-recover-a-managed-installation) does not start a new update or rollback. |
+| Exchange the active and retained versions offline | [Rollback](#explicit-rollback-to-the-retained-version) requires separate approval of that exact pair. |
+
+For an automatic upgrade, inspect the active tag, discover a candidate,
+check product and data compatibility, then ask for approval. Pass the approved
+tags unchanged to `Update`. For an explicit target, skip discovery.
+See the [compilable examples](example_test.go).
 
 ## Check for an update
 
@@ -135,7 +153,8 @@ and asset pages share five requests and ten seconds total (100 entries and
 FindUpdate uses a fresh HTTP/1 connection per page with environment proxy
 settings, not the shared default transport, to avoid replaying a failed GET.
 
-GitHub pagination is not an atomic snapshot. Discovery does not authenticate
+GitHub pagination is not an atomic snapshot: a concurrent deletion can shift
+an entry past a page boundary without a visible overlap. Discovery does not authenticate
 the package, establish functional compatibility or grant consent. For an
 explicit target skip discovery. After approval pass the exact pair to
 `Update`; never select a replacement on a download or verification failure.
@@ -486,7 +505,7 @@ restart or run the selected executable.
 
 ## Build policy for consumers
 
-For Install, EnrollLocal, Recover and Rollback, build natively on macOS ARM64 with
+For Install, Update, EnrollLocal, Recover and Rollback, build natively on macOS ARM64 with
 `CGO_ENABLED=1`, a C compiler and the macOS SDK. At runtime use an ordinary,
 non-elevated account, trusted and stable ancestors and one local writable APFS volume
 with ownership enabled. The direct parents of Home and Launcher must
@@ -499,12 +518,12 @@ unpublished staging or retry evidence retirement on a confirmed installation.
 A process kill is not a power-loss test; there is no power-loss durability
 guarantee.
 
-Install, EnrollLocal, Recover and Rollback return an error matching
+Install, Update, EnrollLocal, Recover and Rollback return an error matching
 `errors.ErrUnsupported` on other targets (including iOS ARM64) and on
 macOS ARM64 builds without cgo.
-On macOS ARM64 and Linux, no-cgo builds still support `Check`, `Download`,
+On macOS ARM64 and Linux, no-cgo builds still support `Check`, `FindUpdate`, `Download`,
 `DownloadAuthenticated`, `Inspect`, `InspectInstallation` and
-`InspectForUpdate`; Windows supports `Check` but neither downloads nor inspection.
+`InspectForUpdate`; Windows supports `Check` and `FindUpdate` but neither downloads nor inspection.
 
 ## Development
 

@@ -9,6 +9,8 @@
 | Authenticity (`DownloadAuthenticated`, v0.2.0) | Requires SHA-256 integrity and a valid Minisign signature by the pinned product key over the manifest and an exact authenticated release identity. |
 | Managed installation (`Install`, `Recover`, `Rollback`, v0.3.0) | Authenticates downloads for installation and reauthorizes retained versions offline for recovery or explicit rollback. Does not execute files or back up user data. |
 | Offline first installation (`EnrollLocal`, v0.5.0) | Authenticates local release materials against independent consumer policy. Refuses occupied destinations and retains signed evidence for offline recovery. Does not execute files. |
+| Asset discovery (`FindUpdate`, v0.6.0) | A reported upload is not authenticated, authorized or necessarily compatible. Concurrent changes can hide entries across pages. |
+| Approved upgrade (`Update`, v0.6.0) | Checks the exact active tag under lock before acquiring the approved newer release. Never enrolls or silently substitutes a target. |
 
 With `Download` alone, replacing both uploads allows a matching digest.
 A matching name or checksum does not authorize installation or execution.
@@ -89,6 +91,11 @@ it does not decide which release to trust next or establish freshness,
 expiration, revocation or platform code-signing validity. Changing the pin or
 other archive policy may make retained versions unverifiable. Never replace
 a pin using data from the installation being recovered.
+
+Use Update rather than Install for consent bound to an exact pair. A stale
+source requires new approval. Equality cannot detect A → B → A (ABA),
+replacement under the same tag or changes to the previously retained version.
+Do not retry discovery to work around an authentication or integrity failure.
 
 Rollback revalidates the explicitly approved active and previous tags under
 lock. A valid older signature does not make that version safe to run or its
