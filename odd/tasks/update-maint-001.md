@@ -17,8 +17,8 @@ revisión formal.” Local GPUI, metrics and delivery limits per L1.
 
 - [x] T1 S1,S2,S4 — Use real preparation and extraction; inline; 945d54b.
 - [x] T1b S1,S2,S4 — Retire legacy workspace and migrate safety checks; inline; 155a5e1.
-- [ ] T1c S2,S4 — Pin workspace survival, ACL preservation and unsupported staging; inline; pending.
-- [ ] T2 S3,S4 — Compare exported API, record evidence; inline; pending.
+- [x] T1c S2,S4 — Pin workspace survival, ACL preservation and unsupported staging; inline; 5ce4707.
+- [x] T2 S3,S4 — Compare exported API; inline; candidate 5ce4707, evidence in this document.
 
 ## Log
 
@@ -161,3 +161,9 @@ que realmente impidan su publicación.
 L2 FOO-ENG-001: 07:50:24–07:58:42 UTC. +221/-108. Independent native 26/26 and wrong-key refusal unchanged. GPUI review-0c075d41ab8f4704 approved, 4 runs, 49,819 tokens, 67.32 s, no corrections. Follow up R2-001 and R3-001 in workspace tests.
 
 L3 FOO-ENG-001: 07:58:42–08:05:26 UTC. +70/-214. Independent native 26+2, race and local workflow passed. GPUI review-b3b851f7c26a95fc approved, 4 runs, 50,970 tokens, 81.97 s, no corrections. Separate test slice for R3-001 through R3-003; no delivery authorized.
+
+L4 FOO-ENG-001: 08:05:26–08:09:14 UTC. +49/-7. Independent 11+1 focused passes. GPUI review-6f5770ae12fbe3cf approved, 3 runs, 21,894 tokens, 51.78 s, no findings or corrections. Three local review slices: 329/284/56 lines; 122,683 review tokens, 201.06 s coordinator time. All five advisories addressed in subsequent slices.
+
+L5 UPDATE-API-001: Go 1.27.5 darwin/arm64, CGO 0 and 1, isolated golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001. v0.2.0 vs 5ce4707 (468881c): identical reports, zero incompatible changes. Added Inspect, InspectInstallation, Install, Recover, Rollback; InspectConfig, InstallationInfo, InstallationStatus, InstallConfig; Absent, Managed, RecoveryRequired, Inconsistent; ErrRollbackUnavailable. Original external examples compiled; invalid-config and zero-result probes passed on both revisions for Check and both downloads. Static comparison does not certify runtime semantics, other targets or stored records. No module changes.
+
+L6 Native workflow: 607 PASS (one expected crash-child skip), 439 without cgo, required 26+2, race and development checks passed. Hosted CI not run. Removed six test-only production functions (including validatePreparedExecutable); retained validatePreparedMachO and shared physical checks. Root production −192 lines, tests +41 across five files. Lexical decision markers (if/for/case/&&/||, excluding line comments) 707→660 production, 805→809 tests; not cyclomatic complexity.
