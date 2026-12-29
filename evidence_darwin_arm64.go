@@ -61,11 +61,24 @@ func (p preparedVersionPolicy) payloadNames() (map[string]bool, error) {
 	return names, err
 }
 
+// acquireInstallationRelease returns the authenticated archive and its signed
+// manifest for the supplied release policy, including the bounded MaxBytes.
+// The workspace is caller-owned and is the only place to create scratch files.
+type acquireInstallationRelease func(ctx context.Context, release AuthenticatedDownloadConfig, workspace string) (AuthenticatedArtifact, signedReleaseManifest, error)
+
+func remoteInstallationRelease(transport http.RoundTripper) acquireInstallationRelease {
+	return func(ctx context.Context, release AuthenticatedDownloadConfig, workspace string) (AuthenticatedArtifact, signedReleaseManifest, error) {
+		var proof signedReleaseManifest
+		archive, err := downloadAuthenticatedManifest(ctx, release, transport, workspace, &proof)
+		return archive, proof, err
+	}
+}
+
 // prepareInstallationVersion stages one unpublished version under an empty,
 // caller-owned private workspace. The caller supplies trusted, stable ancestors,
 // exclusion, and cleanup of the entire workspace on every outcome. No record,
 // launcher or published version is consulted or changed here.
-func prepareInstallationVersion(ctx context.Context, workspace string, policy preparedVersionPolicy, transport http.RoundTripper) (_ string, err error) {
+func prepareInstallationVersion(ctx context.Context, workspace string, policy preparedVersionPolicy, acquire acquireInstallationRelease) (_ string, err error) {
 	if err := checkEvidenceSupport(ctx); err != nil {
 		return "", err
 	}
@@ -94,8 +107,7 @@ func prepareInstallationVersion(ctx context.Context, workspace string, policy pr
 	}
 	release := policy.release
 	release.MaxBytes = limit
-	var proof signedReleaseManifest
-	archive, err := downloadAuthenticatedManifest(ctx, release, transport, workspace, &proof)
+	archive, proof, err := acquire(ctx, release, workspace)
 	if err != nil {
 		return "", err
 	}
@@ -256,10 +268,26 @@ func exactPreparedEntries(dir *os.File, want ...string) error {
 	return nil
 }
 
-// Names here are single components validated by the policy or fixed constants.
-// Check the type before opening (avoid devices and FIFOs), then use the opened
-// descriptor for checks and reads. Never resolve a child through a named parent.
 func openPreparedEntry(parent *os.File, name string, kind, mode os.FileMode, device int32) (*os.File, os.FileInfo, error) {
+	f, info, err := openPreparationEntry(parent, name, kind)
+	if err != nil {
+		return nil, nil, err
+	}
+	if info.Mode().Perm() != mode || kind == 0 && info.Sys().(*syscall.Stat_t).Nlink != 1 {
+		err = fmt.Errorf("unsafe mode or link count for %q: %w", name, os.ErrPermission)
+	} else {
+		err = checkPreparationEntry(f, info, kind, mode, device)
+	}
+	if err != nil {
+		return nil, nil, errors.Join(err, f.Close())
+	}
+	return f, info, nil
+}
+
+// Names are single components validated by policy or fixed constants.
+// Reject special files before opening and inspect the opened descriptor too.
+// Never resolve a child through a named parent.
+func openPreparationEntry(parent *os.File, name string, kind os.FileMode) (*os.File, os.FileInfo, error) {
 	pfd := int(parent.Fd())
 	flags := unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC
 	want := uint16(unix.S_IFREG)
@@ -282,13 +310,8 @@ func openPreparedEntry(parent *os.File, name string, kind, mode os.FileMode, dev
 	info, err := f.Stat()
 	if err == nil {
 		stat := info.Sys().(*syscall.Stat_t)
-		switch {
-		case stat.Dev != before.Dev || stat.Ino != before.Ino:
+		if stat.Dev != before.Dev || stat.Ino != before.Ino || stat.Mode&unix.S_IFMT != want {
 			err = fmt.Errorf("%w: %q", errPreparationChanged, name)
-		case info.Mode().Perm() != mode || kind == 0 && stat.Nlink != 1:
-			err = fmt.Errorf("unsafe mode or link count for %q: %w", name, os.ErrPermission)
-		default:
-			err = checkPreparationEntry(f, info, kind, mode, device)
 		}
 	}
 	if err != nil {
@@ -306,16 +329,20 @@ func readPreparedEntry(ctx context.Context, dir *os.File, name string, mode os.F
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	if info.Size() > limit {
-		return nil, fmt.Errorf("read prepared %q: %w", name, ErrDownloadTooLarge)
+	return readSizedPreparation(ctx, f, info.Size(), limit)
+}
+
+func readSizedPreparation(ctx context.Context, f *os.File, size, limit int64) ([]byte, error) {
+	if size > limit {
+		return nil, fmt.Errorf("read prepared %q: %w", f.Name(), ErrDownloadTooLarge)
 	}
-	data := make([]byte, info.Size()+1)
+	data := make([]byte, size+1)
 	n, err := io.ReadFull(preparedContextReader{ctx, f}, data)
 	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 		return nil, err
 	}
-	if int64(n) != info.Size() {
-		return nil, fmt.Errorf("prepared %q changed size: %w", name, ErrChecksumMismatch)
+	if int64(n) != size {
+		return nil, fmt.Errorf("prepared %q changed size: %w", f.Name(), ErrChecksumMismatch)
 	}
 	return data[:n], ctx.Err()
 }

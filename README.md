@@ -321,9 +321,9 @@ does not adopt occupied paths or legacy records. The stable launcher points
 through `Home/current`, which selects the effective version. The previously
 active version is retained. The library never executes any file.
 
-Use the same `InstallConfig` for Install, Recover and Rollback. It embeds the
-`InspectConfig` you pass to `InspectInstallation`. Supply the owner, repository
-and independently pinned Minisign public key as in
+Use the same `InstallConfig` for Install, EnrollLocal, Recover and Rollback.
+It embeds the `InspectConfig` you pass to `InspectInstallation`. Supply the
+owner, repository and independently pinned Minisign public key as in
 [authenticated download](#authenticate-a-release).
 `Product` comes from `InspectConfig`. `AssetName(tag, platform)` must be a
 trusted, pure, deterministic, offline function returning the exact uploaded
@@ -354,8 +354,8 @@ versions and their evidence. A verified confirmed installation is unchanged.
 An absent installation is not enrolled by Recover. If evidence is insufficient
 or the layout contradicts the record, Recover refuses to change it.
 
-All three operations can return an error after a visible change. Always call
-`InspectInstallation` after an error before choosing what to do next;
+All managed installation operations can return an error after a visible
+change. Always call `InspectInstallation` after an error before choosing what to do next;
 inspection describes layout, not authenticity. Use `errors.Is` for error
 identities rather than matching messages.
 An error saying activation was confirmed but evidence retirement failed
@@ -373,6 +373,20 @@ library does not scan for or prune old payloads, unregistered entries, or
 leftover staging or evidence. Budget for those files and for download and staging
 space. See the [compilable example](example_test.go) and [security
 policy](SECURITY.md#managed-installation-boundary).
+
+### Enroll from local release materials
+
+Call `EnrollLocal(ctx, cfg, tag, directory)` for a first installation without
+HTTP. Pass the exact stable tag and a directory containing the original
+archive selected by `cfg.AssetName(tag, "darwin_arm64")`, `SHA256SUMS`, and
+`SHA256SUMS.minisig`. Supply the trust policy independently of those files.
+Pass a clean directory path (as defined by `filepath.Clean`). The directory
+itself and the three files must not be symlinks.
+
+Enrollment checks for absence under the same lock as Install. It never
+updates, adopts, recovers, downloads, or runs the executable. It leaves the
+source files untouched and retains its own verified evidence, so Recover
+does not need the source directory. Use Install for subsequent remote updates.
 
 ### Explicit rollback to the retained version
 
@@ -414,7 +428,7 @@ restart or run the selected executable.
 
 ## Build policy for consumers
 
-For Install, Recover and Rollback, build natively on macOS ARM64 with
+For Install, EnrollLocal, Recover and Rollback, build natively on macOS ARM64 with
 `CGO_ENABLED=1`, a C compiler and the macOS SDK. At runtime use an ordinary,
 non-elevated account, trusted and stable ancestors and one local writable APFS volume
 with ownership enabled. The direct parents of Home and Launcher must
@@ -427,7 +441,7 @@ unpublished staging or retry evidence retirement on a confirmed installation.
 A process kill is not a power-loss test; there is no power-loss durability
 guarantee.
 
-Install, Recover and Rollback return an error matching
+Install, EnrollLocal, Recover and Rollback return an error matching
 `errors.ErrUnsupported` on other targets (including iOS ARM64) and on
 macOS ARM64 builds without cgo.
 On macOS ARM64 and Linux, no-cgo builds still support `Check`, `Download`,

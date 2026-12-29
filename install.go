@@ -10,9 +10,9 @@ import (
 var ErrRollbackUnavailable = errors.New("skeleupdate: rollback unavailable")
 
 // InstallConfig defines the consumer's installation layout and pinned release
-// policy. Supply the same policy for Install, Recover and Rollback, including
-// for any retained version. Never derive it from release metadata or the local
-// record.
+// policy. Supply the same policy for Install, EnrollLocal, Recover and Rollback,
+// including for retained versions. Never derive it from release metadata,
+// local distribution materials or the installation record.
 type InstallConfig struct {
 	InspectConfig
 	Owner      string
@@ -33,11 +33,21 @@ type InstallConfig struct {
 // the payload. On error, use Inspect to observe the layout before retrying;
 // publication or activation may already be visible.
 //
-// Install, Recover and Rollback require macOS ARM64 with cgo, an ordinary
-// user and trusted, stable paths on one writable local APFS volume with
-// ownership enabled. Other build targets return errors.ErrUnsupported.
+// Install, EnrollLocal, Recover and Rollback require macOS ARM64 with cgo,
+// an ordinary user and trusted, stable paths on one writable local APFS
+// volume with ownership enabled. Other targets return errors.ErrUnsupported.
 func Install(ctx context.Context, cfg InstallConfig, tag string) error {
 	return install(ctx, cfg, tag)
+}
+
+// EnrollLocal authenticates and installs the exact stable tag from directory.
+// The directory path must be clean. It must contain the selected distribution archive, SHA256SUMS
+// and SHA256SUMS.minisig. Trust comes only from cfg, not from directory.
+// EnrollLocal never downloads, executes, updates, adopts or recovers.
+// It requires an absent installation and the same platform and managed
+// filesystem as Install. On error, inspect the layout before retrying.
+func EnrollLocal(ctx context.Context, cfg InstallConfig, tag, directory string) error {
+	return enrollLocal(ctx, cfg, tag, directory)
 }
 
 // Recover revalidates the installation with cfg and reconciles a recorded

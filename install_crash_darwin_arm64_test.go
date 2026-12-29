@@ -81,7 +81,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				originalCurrent, err = os.Lstat(currentPath)
 				mustWorkspace(t, err)
 			}
-			kill := startInstallationCrashChild(t, tc.boundary, crashChildFixture{cfg.InspectConfig, cfg.PublicKey, bodies})
+			kill := startInstallationCrashChild(t, tc.boundary, crashChildFixture{Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey, Releases: bodies})
 
 			paused := snapshotEvidenceFixture(t, root)
 			if earlyUpdate {
@@ -231,9 +231,10 @@ func assertCrashStaging(t *testing.T, cfg InstallConfig, boundary string) {
 }
 
 type crashChildFixture struct {
-	Layout    InspectConfig
-	PublicKey string
-	Releases  map[string][]byte
+	Layout         InspectConfig
+	PublicKey      string
+	Releases       map[string][]byte
+	LocalDirectory string
 }
 
 func startInstallationCrashChild(t *testing.T, boundary string, fixture crashChildFixture) func() {
@@ -308,6 +309,15 @@ func TestInstallationCrashChild(t *testing.T) {
 		PublicKey: fixture.PublicKey, AssetName: installAssetName, Notices: []string{"LICENSE"}}
 	ctx := t.Context()
 	switch boundary {
+	case "enroll_published":
+		requests := serveInstallReleases(t, nil)
+		cfg = atInitialEnrollmentPublication(cfg, func() {
+			if got := requests.Load(); got != 0 {
+				t.Fatalf("child made %d HTTP requests during offline enrollment", got)
+			}
+			stop()
+		})
+		t.Fatalf("public EnrollLocal returned without interruption: %v", EnrollLocal(ctx, cfg, crashTarget, fixture.LocalDirectory))
 	case "update_staged", "update_intent":
 		requests := serveInstallReleases(t, fixture.Releases)
 		observeUpdatePublication = func(intentSynced bool) {

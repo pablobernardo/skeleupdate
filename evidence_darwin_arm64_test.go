@@ -74,7 +74,7 @@ func TestPrepareInstallationEvidence(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
 	})
-	version, err := prepareInstallationVersion(t.Context(), workspace, policy, transport)
+	version, err := prepareInstallationVersion(t.Context(), workspace, policy, remoteInstallationRelease(transport))
 	mustWorkspace(t, err)
 	if requests != "MSCA" || filepath.Dir(version) != workspace {
 		t.Fatalf("requests = %q, version = %q; want signed lookup and direct workspace child", requests, version)

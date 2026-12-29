@@ -34,7 +34,7 @@ func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy 
 		}
 		switch status {
 		case Absent:
-			return tx.publishInitial(ctx, policy, transport, next)
+			return tx.publishInitial(ctx, policy, remoteInstallationRelease(transport), next)
 		case Managed:
 			if semver.Compare(fullVersion(policy.release.Tag), fullVersion(record.Active)) <= 0 {
 				return fmt.Errorf("skeleupdate: update must be strictly newer than the active version: %w", ErrInvalidVersion)
@@ -52,7 +52,7 @@ func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy 
 	})
 }
 
-func (tx *lockedInstallation) publishInitial(ctx context.Context, policy preparedVersionPolicy, transport http.RoundTripper, next func(*lockedInstallation) error) (err error) {
+func (tx *lockedInstallation) publishInitial(ctx context.Context, policy preparedVersionPolicy, acquire acquireInstallationRelease, next func(*lockedInstallation) error) (err error) {
 	home, err := newInstallationScratch(tx.homeParent, tx.device)
 	if err != nil {
 		return err
@@ -72,7 +72,7 @@ func (tx *lockedInstallation) publishInitial(ctx context.Context, policy prepare
 	}
 	tag := policy.release.Tag
 	record := installationRecord{Schema: 2, Product: cfg.Product, Home: cfg.Home, Launcher: cfg.Launcher, Executable: cfg.Executable, Pending: tag}
-	if err := stageInstallationVersion(ctx, home.dir, tx.device, policy, transport, nil); err != nil {
+	if err := stageInstallationVersion(ctx, home.dir, tx.device, policy, acquire, nil); err != nil {
 		return err
 	}
 	if err := writeInstallationRecord(cfg, home.dir.Name(), tx.device, record); err != nil {
@@ -139,7 +139,7 @@ var observeUpdatePublication func(intentSynced bool)
 
 func (tx *lockedInstallation) publishUpdate(ctx context.Context, record installationRecord, policy preparedVersionPolicy, transport http.RoundTripper) error {
 	record.Pending = policy.release.Tag
-	return stageInstallationVersion(ctx, tx.home, tx.device, policy, transport, func() error {
+	return stageInstallationVersion(ctx, tx.home, tx.device, policy, remoteInstallationRelease(transport), func() error {
 		if observeUpdatePublication != nil {
 			observeUpdatePublication(false)
 		}
@@ -162,9 +162,9 @@ func writeInstallationRecord(cfg InspectConfig, home string, device int32, recor
 	return persistInstallationRecord(cfg, dir, record)
 }
 
-// Keep the signed download and unpublished version out of versions/ until
+// Keep release acquisition and the unpublished version out of versions/ until
 // they are ready. For an update, sync the intent before exclusive publication.
-func stageInstallationVersion(ctx context.Context, home *os.File, device int32, policy preparedVersionPolicy, transport http.RoundTripper, intent func() error) (err error) {
+func stageInstallationVersion(ctx context.Context, home *os.File, device int32, policy preparedVersionPolicy, acquire acquireInstallationRelease, intent func() error) (err error) {
 	versions, err := openWritableInstallationDirectory(filepath.Join(home.Name(), "versions"), device)
 	if err != nil {
 		return err
@@ -179,7 +179,7 @@ func stageInstallationVersion(ctx context.Context, home *os.File, device int32, 
 		return err
 	}
 	defer func() { err = errors.Join(err, scratch.close()) }()
-	if _, err := prepareInstallationVersion(ctx, scratch.dir.Name(), policy, transport); err != nil {
+	if _, err := prepareInstallationVersion(ctx, scratch.dir.Name(), policy, acquire); err != nil {
 		return err
 	}
 	if err := syncInstallationVersion(scratch.dir, policy, device); err != nil {
