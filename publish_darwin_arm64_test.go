@@ -66,7 +66,7 @@ func confirmedPublicationFixture(t *testing.T, cfg InspectConfig, release func(s
 		p, transport := release(tag)
 		work := t.TempDir()
 		mustWorkspace(t, os.Chmod(work, 0700))
-		stage, err := prepareInstallationVersion(t.Context(), work, p, transport)
+		stage, err := prepareInstallationVersion(t.Context(), work, p, remoteInstallationRelease(transport))
 		mustWorkspace(t, err)
 		mustWorkspace(t, os.Rename(stage, filepath.Join(versions, tag)))
 	}
@@ -257,7 +257,7 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 	target := filepath.Join(cfg.Home, "versions", want.Pending)
 	var foreign os.FileInfo
 	err := withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
-		return stageInstallationVersion(t.Context(), tx.home, tx.device, policy, transport, func() error {
+		return stageInstallationVersion(t.Context(), tx.home, tx.device, policy, remoteInstallationRelease(transport), func() error {
 			if err := writeInstallationRecord(cfg, cfg.Home, tx.device, want); err != nil {
 				return err
 			}

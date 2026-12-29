@@ -173,7 +173,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 			calls := 0
 			policy := preparedVersionPolicy{product: cfg.Product, executable: cfg.Executable, release: release, assetName: name, notices: notices}
 			err = withTestScratch(t, local, current, func(dir string) error {
-				payload, err := prepareInstallationVersion(ctx, dir, policy, transport)
+				payload, err := prepareInstallationVersion(ctx, dir, policy, remoteInstallationRelease(transport))
 				if err != nil {
 					return err
 				}

@@ -61,11 +61,24 @@ func (p preparedVersionPolicy) payloadNames() (map[string]bool, error) {
 	return names, err
 }
 
+// acquireInstallationRelease returns the authenticated archive and its signed
+// manifest for the supplied release policy, including the bounded MaxBytes.
+// The workspace is caller-owned and is the only place to create scratch files.
+type acquireInstallationRelease func(ctx context.Context, release AuthenticatedDownloadConfig, workspace string) (AuthenticatedArtifact, signedReleaseManifest, error)
+
+func remoteInstallationRelease(transport http.RoundTripper) acquireInstallationRelease {
+	return func(ctx context.Context, release AuthenticatedDownloadConfig, workspace string) (AuthenticatedArtifact, signedReleaseManifest, error) {
+		var proof signedReleaseManifest
+		archive, err := downloadAuthenticatedManifest(ctx, release, transport, workspace, &proof)
+		return archive, proof, err
+	}
+}
+
 // prepareInstallationVersion stages one unpublished version under an empty,
 // caller-owned private workspace. The caller supplies trusted, stable ancestors,
 // exclusion, and cleanup of the entire workspace on every outcome. No record,
 // launcher or published version is consulted or changed here.
-func prepareInstallationVersion(ctx context.Context, workspace string, policy preparedVersionPolicy, transport http.RoundTripper) (_ string, err error) {
+func prepareInstallationVersion(ctx context.Context, workspace string, policy preparedVersionPolicy, acquire acquireInstallationRelease) (_ string, err error) {
 	if err := checkEvidenceSupport(ctx); err != nil {
 		return "", err
 	}
@@ -94,8 +107,7 @@ func prepareInstallationVersion(ctx context.Context, workspace string, policy pr
 	}
 	release := policy.release
 	release.MaxBytes = limit
-	var proof signedReleaseManifest
-	archive, err := downloadAuthenticatedManifest(ctx, release, transport, workspace, &proof)
+	archive, proof, err := acquire(ctx, release, workspace)
 	if err != nil {
 		return "", err
 	}
