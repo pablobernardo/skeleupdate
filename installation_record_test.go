@@ -3,12 +3,17 @@
 package skeleupdate_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 
 	su "github.com/pablobernardo/skeleupdate"
@@ -17,6 +22,14 @@ import (
 const boundRecord = `{"schema":2,"product":"demo","home":$HOME,"launcher":$LAUNCHER,"executable":"demo","active":"v1.2.3"}`
 
 func TestInspectSchema2Transitions(t *testing.T) {
+	transport := http.DefaultTransport
+	http.DefaultTransport = &http.Transport{
+		DialContext: func(_ context.Context, _, addr string) (net.Conn, error) {
+			t.Errorf("inspection tried to reach %s", addr)
+			return nil, errors.New("unexpected network request")
+		},
+	}
+	t.Cleanup(func() { http.DefaultTransport = transport })
 	for _, tt := range []struct {
 		name, active, previous, pending, current, launcher string
 		published, change                                  string
@@ -52,6 +65,21 @@ func TestInspectSchema2Transitions(t *testing.T) {
 				}
 			}
 			cfg := schema2Layout(t, tt.published, tt.current, tt.launcher, tt.change)
+			// Inspection must work while the mutation locks are held.
+			for _, path := range []string{filepath.Dir(cfg.Home), cfg.Home} {
+				f, err := os.Open(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := f.Close(); err != nil {
+						t.Error(err)
+					}
+				})
+				if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+					t.Fatal(err)
+				}
+			}
 			want := su.InstallationInfo{Status: tt.want}
 			if tt.want == su.Managed || tt.want == su.RecoveryRequired {
 				want.ActiveTag, want.PreviousTag = tt.active, tt.previous
@@ -177,8 +205,13 @@ func assertSchema2Inspection(t *testing.T, cfg su.InspectConfig, record string, 
 	if got, err := su.InspectInstallation(cfg); got != want || err != nil {
 		t.Errorf("InspectInstallation() = %+v, %v; want %+v, nil", got, err, want)
 	}
+	// These fixtures intentionally have no signed release evidence.
+	wantCompatible := want.Status == su.Managed
+	if info, compatible, err := su.InspectForUpdate(cfg); info != want || compatible != wantCompatible || err != nil {
+		t.Errorf("InspectForUpdate() = %+v, %v, %v; want %+v, %v, nil", info, compatible, err, want, wantCompatible)
+	}
 	if after := inspectTree(t, root); !reflect.DeepEqual(before, after) {
-		t.Errorf("Inspect changed tree: before = %v; after = %v", before, after)
+		t.Errorf("inspection changed tree: before = %v; after = %v", before, after)
 	}
 }
 

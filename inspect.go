@@ -58,12 +58,25 @@ func Inspect(cfg InspectConfig) (InstallationStatus, error) {
 // cannot establish initial publication (including an unreadable record) yields
 // Inconsistent, not an error.
 func InspectInstallation(cfg InspectConfig) (InstallationInfo, error) {
+	info, _, err := InspectForUpdate(cfg)
+	return info, err
+}
+
+// InspectForUpdate returns the same read-only observation and errors as
+// InspectInstallation, plus whether the layout is administratively compatible
+// with a managed update. Only a Managed layout with a modern record is
+// compatible, with or without a retained previous version.
+//
+// Compatibility does not authorize mutation, verify authenticity, indicate
+// that managed installation is available on this platform, or guarantee that
+// Install will succeed. On error, info is zero and updateCompatible is false.
+func InspectForUpdate(cfg InspectConfig) (info InstallationInfo, updateCompatible bool, err error) {
 	if inspectInstallation == nil {
-		return InstallationInfo{}, errors.ErrUnsupported
+		return InstallationInfo{}, false, errors.ErrUnsupported
 	}
 	if !validSegment(cfg.Product) || !validAssetBasename(cfg.Executable) ||
 		!cleanAbsolute(cfg.Home) || !cleanAbsolute(cfg.Launcher) {
-		return InstallationInfo{}, ErrInvalidConfig
+		return InstallationInfo{}, false, ErrInvalidConfig
 	}
 	return inspectInstallation(cfg)
 }
@@ -73,4 +86,4 @@ func cleanAbsolute(path string) bool {
 }
 
 // Set once at initialization on platforms with the required file-open flags.
-var inspectInstallation func(InspectConfig) (InstallationInfo, error)
+var inspectInstallation func(InspectConfig) (InstallationInfo, bool, error)

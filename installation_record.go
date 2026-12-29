@@ -76,17 +76,21 @@ func readInspectionRecord(cfg InspectConfig) (installationRecord, error) {
 	return state, nil
 }
 
+func (state installationRecord) usesBoundFormat() bool {
+	return state.Schema == 2
+}
+
 func (state installationRecord) validFor(cfg InspectConfig) bool {
 	if state.Product != cfg.Product ||
 		state.Pending != "" && (!installationTag(state.Pending) || strings.EqualFold(state.Active, state.Pending)) {
 		return false
 	}
 
-	switch state.Schema {
-	case 1:
+	switch {
+	case state.Schema == 1:
 		return state.Home == "" && state.Launcher == "" && state.Executable == "" &&
 			state.Previous == "" && !state.Rollback && installationTag(state.Active)
-	case 2:
+	case state.usesBoundFormat():
 		if state.Home != cfg.Home || state.Launcher != cfg.Launcher || state.Executable != cfg.Executable {
 			return false
 		}
