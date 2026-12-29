@@ -19,19 +19,12 @@ func Check(ctx context.Context, cfg Config) (Result, error) {
 }
 
 func check(ctx context.Context, cfg Config, baseURL string) (Result, error) {
-	if err := ctx.Err(); err != nil {
-		return Result{}, err
-	}
-	if cfg.AssetName == nil || !validSegment(cfg.Owner) || !validSegment(cfg.Repository) {
-		return Result{}, ErrInvalidConfig
-	}
-	if err := validateVersion(cfg.CurrentVersion); err != nil {
+	if err := validateCheck(ctx, cfg); err != nil {
 		return Result{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	releases, err := github.FetchReleases(ctx, client, baseURL, cfg.Owner, cfg.Repository, &ErrRateLimited)
+	releases, err := github.FetchReleases(ctx, releaseClient(), baseURL, cfg.Owner, cfg.Repository, &ErrRateLimited)
 	if err != nil {
 		return Result{}, err
 	}
@@ -51,4 +44,18 @@ func validSegment(s string) bool {
 		}
 	}
 	return true
+}
+
+func validateCheck(ctx context.Context, cfg Config) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if cfg.AssetName == nil || !validSegment(cfg.Owner) || !validSegment(cfg.Repository) {
+		return ErrInvalidConfig
+	}
+	return validateVersion(cfg.CurrentVersion)
+}
+
+func releaseClient() *http.Client {
+	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }

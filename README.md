@@ -115,6 +115,31 @@ and invalid responses. A failed check does not mean you are up to date.
   deadline across at most five pages of 100 releases, each at most 2 MiB.
   Redirects and inconclusive pagination at the limit are errors.
 
+### Find the highest newer release with an asset
+
+Use `tag, err := skeleupdate.FindUpdate(ctx, cfg)` instead of `Check` for
+automatic selection by asset name. Supply a deterministic, offline
+`AssetName` for the intended platform. It can be called for several original
+tags in descending SemVer order. An empty tag with no error means no newer
+stable release had the requested uploaded asset. No stable release at all
+returns `ErrNoStableRelease`.
+
+FindUpdate checks the [paginated asset list](https://docs.github.com/en/rest/releases/assets#list-release-assets)
+for each candidate, stopping at the first unique exact match. An embedded
+asset list alone cannot prove absence. A missing match on a complete list
+allows descent; conflicting metadata, unfinished uploads, ambiguity and
+request failures do not. Use `errors.Is` with `ErrIncompleteDiscovery` for
+inconclusive lookups and with `ErrRateLimited` for rate limits. Release
+and asset pages share five requests and ten seconds total (100 entries and
+2 MiB per response). Typically one release page and one asset page suffice.
+FindUpdate uses a fresh HTTP/1 connection per page with environment proxy
+settings, not the shared default transport, to avoid replaying a failed GET.
+
+GitHub pagination is not an atomic snapshot. Discovery does not authenticate
+the package, establish functional compatibility or grant consent. For an
+explicit target skip discovery. After approval pass the exact pair to
+`Update`; never select a replacement on a download or verification failure.
+
 ## Download and verify an artifact
 
 After a successful `Check` reports `UpdateAvailable`, pass its **original** tag

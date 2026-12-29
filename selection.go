@@ -31,7 +31,7 @@ func fullVersion(version string) string {
 	return version
 }
 
-func selectRelease(cfg Config, releases []github.Release) (Result, error) {
+func highestStable(releases []github.Release) (github.Release, string, bool) {
 	var latest github.Release
 	var latestVersion string
 	var ambiguous bool
@@ -54,6 +54,11 @@ func selectRelease(cfg Config, releases []github.Release) (Result, error) {
 			}
 		}
 	}
+	return latest, latestVersion, ambiguous
+}
+
+func selectRelease(cfg Config, releases []github.Release) (Result, error) {
+	latest, latestVersion, ambiguous := highestStable(releases)
 	if latestVersion == "" {
 		return Result{}, ErrNoStableRelease
 	}
