@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pablobernardo/skeleupdate/internal/github"
+	"github.com/pablobernardo/skeleupdate/internal/release"
 )
 
 const defaultMaxDownload = 128 << 20
@@ -52,7 +53,7 @@ func lookupManifest(ctx context.Context, client *github.AssetClient, cfg Downloa
 
 func readManifest(ctx context.Context, client *github.AssetClient, cfg DownloadConfig, assets github.ReleaseAssets) (github.ReleaseAsset, []byte, error) {
 	var sums bytes.Buffer
-	if _, err := client.Copy(ctx, cfg.Owner, cfg.Repository, assets.Checksums, &sums, github.MaxChecksumBytes); err != nil {
+	if _, err := client.Copy(ctx, cfg.Owner, cfg.Repository, assets.Checksums, &sums, release.MaxChecksumBytes); err != nil {
 		return github.ReleaseAsset{}, nil, fmt.Errorf("read SHA256SUMS: %w", downloadError(err))
 	}
 	return assets.Artifact, sums.Bytes(), nil
@@ -65,7 +66,7 @@ func downloadWithTempSetup(ctx context.Context, cfg DownloadConfig, lookup manif
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if cfg.MaxBytes < 0 || !validAssetBasename(cfg.AssetName) {
+	if cfg.MaxBytes < 0 || !release.ValidAssetBasename(cfg.AssetName) {
 		return result, ErrInvalidConfig
 	}
 	if cfg.MaxBytes == 0 {

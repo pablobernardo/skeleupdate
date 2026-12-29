@@ -15,7 +15,7 @@ import (
 	"syscall"
 
 	"github.com/pablobernardo/skeleupdate/internal/authenticity"
-	"github.com/pablobernardo/skeleupdate/internal/github"
+	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 	"golang.org/x/sys/unix"
 )
@@ -39,9 +39,9 @@ type preparedVersionPolicy struct {
 
 func (p preparedVersionPolicy) archiveLimit() (int64, error) {
 	r := p.release
-	if p.assetName == nil || !validSegment(p.product) || r.Product != p.product || r.PublicKey == "" ||
-		!validSegment(r.Owner) || !validSegment(r.Repository) || !installationTag(r.Tag) ||
-		semver.Prerelease(fullVersion(r.Tag)) != "" || r.MaxBytes < 0 || !validAssetBasename(r.AssetName) ||
+	if p.assetName == nil || !release.ValidSegment(p.product) || r.Product != p.product || r.PublicKey == "" ||
+		!release.ValidSegment(r.Owner) || !release.ValidSegment(r.Repository) || !installationTag(r.Tag) ||
+		semver.Prerelease(release.FullVersion(r.Tag)) != "" || r.MaxBytes < 0 || !release.ValidAssetBasename(r.AssetName) ||
 		r.AssetName == preparedManifest || r.AssetName == preparedSignature || r.AssetName != p.assetName(r.Tag, "darwin_arm64") {
 		return 0, ErrInvalidConfig
 	}
@@ -199,7 +199,7 @@ func reauthorizePreparedVersion(ctx context.Context, parent *os.File, policy pre
 	if err := exactPreparedEntries(dir, preparedManifest, preparedSignature, preparedArchive); err != nil {
 		return err
 	}
-	manifest, err := readPreparedEntry(ctx, dir, preparedManifest, 0600, github.MaxChecksumBytes, device)
+	manifest, err := readPreparedEntry(ctx, dir, preparedManifest, 0600, release.MaxChecksumBytes, device)
 	if err != nil {
 		return err
 	}

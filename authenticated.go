@@ -10,6 +10,7 @@ import (
 
 	"github.com/pablobernardo/skeleupdate/internal/authenticity"
 	"github.com/pablobernardo/skeleupdate/internal/github"
+	"github.com/pablobernardo/skeleupdate/internal/release"
 )
 
 // ErrAuthentication indicates an invalid signature or unexpected release identity.
@@ -64,7 +65,7 @@ func downloadAuthenticatedManifest(ctx context.Context, cfg AuthenticatedDownloa
 }
 
 func (trust AuthenticatedDownloadConfig) lookupAuthenticated(ctx context.Context, client *github.AssetClient, cfg DownloadConfig, proof *signedReleaseManifest) (github.ReleaseAsset, []byte, error) {
-	if !validSegment(trust.Product) || trust.PublicKey == "" {
+	if !release.ValidSegment(trust.Product) || trust.PublicKey == "" {
 		return github.ReleaseAsset{}, nil, ErrInvalidConfig
 	}
 	assets, signature, err := client.LookupSigned(ctx, cfg.Owner, cfg.Repository, cfg.Tag, cfg.AssetName)

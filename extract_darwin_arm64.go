@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/sys/unix"
 )
 
@@ -34,7 +35,7 @@ func preparedPayloadNames(executable string, notices []string) (map[string]bool,
 	for i, name := range append([]string{executable}, notices...) {
 		// Use the USTAR name field alone. Restrict to ASCII so case folding
 		// catches filesystem aliases without depending on Unicode normalization.
-		if len(name) > 100 || !validSegment(name) {
+		if len(name) > 100 || !release.ValidSegment(name) {
 			return nil, ErrInvalidConfig
 		}
 		key := strings.ToLower(name)
@@ -209,7 +210,7 @@ func readPreparedHeader(block []byte) (*tar.Header, error) {
 	// extensions. For this flat format, the link, owner names, prefix, and
 	// reserved bytes must all be empty, including bytes after any NUL.
 	name, _, _ := bytes.Cut(block[:100], []byte{0})
-	if !validSegment(string(name)) || !preparedZero(block[len(name):100]) ||
+	if !release.ValidSegment(string(name)) || !preparedZero(block[len(name):100]) ||
 		block[156] != tar.TypeReg || !preparedZero(block[157:257]) || string(block[257:265]) != "ustar\x0000" ||
 		!preparedZero(block[265:329]) || !preparedZero(block[345:]) {
 		return nil, tar.ErrHeader

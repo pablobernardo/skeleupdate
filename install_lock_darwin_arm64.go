@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 )
 
@@ -26,7 +27,7 @@ func withLockedInstallation(ctx context.Context, cfg InspectConfig, use func(*lo
 	if err := checkEvidenceSupport(ctx); err != nil {
 		return err
 	}
-	if !validSegment(cfg.Product) || !validAssetBasename(cfg.Executable) || !cleanAbsolute(cfg.Home) ||
+	if !release.ValidSegment(cfg.Product) || !release.ValidAssetBasename(cfg.Executable) || !cleanAbsolute(cfg.Home) ||
 		!cleanAbsolute(cfg.Launcher) || cfg.Home == "/" || cfg.Launcher == "/" || cfg.Home == cfg.Launcher {
 		return ErrInvalidConfig
 	}
@@ -179,7 +180,7 @@ func (tx *lockedInstallation) validateLayout(policy preparedVersionPolicy) (_ in
 		return record, 0, nil, errInstallationLayout
 	}
 	if !record.usesBoundFormat() || record.Active != "" && record.Pending != "" &&
-		semver.Compare(fullVersion(record.Pending), fullVersion(record.Active)) <= 0 {
+		semver.Compare(release.FullVersion(record.Pending), release.FullVersion(record.Active)) <= 0 {
 		return record, 0, nil, errInstallationLayout
 	}
 	return record, status, versions, nil

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/pablobernardo/skeleupdate/internal/release"
 )
 
 const installationRecordLimit = 4096
@@ -109,5 +111,5 @@ func (state installationRecord) validFor(cfg InspectConfig) bool {
 }
 
 func installationTag(tag string) bool {
-	return len(tag) <= 255 && fullVersion(tag) != ""
+	return len(tag) <= 255 && release.FullVersion(tag) != ""
 }

@@ -96,6 +96,29 @@ func TestSignedLookup(t *testing.T) {
 	}
 }
 
+func TestAssetLookupRejectsInvalidCoordinatesAndTags(t *testing.T) {
+	for _, tc := range []struct {
+		name, owner, repo, tag string
+	}{
+		{"empty owner", "", "project", "v1.2.3"},
+		{"dot repository", "example", "..", "v1.2.3"},
+		{"invalid character", "ex/ample", "project", "v1.2.3"},
+		{"shorthand", "example", "project", "v1.2"},
+		{"prerelease", "example", "project", "v1.2.3-rc.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := NewAssetClient(assetTransportFunc(func(req *http.Request) (*http.Response, error) {
+				t.Fatalf("unexpected request: %s", req.URL)
+				return nil, nil
+			}), nil)
+			got, err := client.Lookup(t.Context(), tc.owner, tc.repo, tc.tag, "archive")
+			if got != (ReleaseAssets{}) || err != ErrInvalidConfig {
+				t.Fatalf("Lookup = %+v, %v; want zero result and %v", got, err, ErrInvalidConfig)
+			}
+		})
+	}
+}
+
 func TestAssetLookup(t *testing.T) {
 	const limit = 2 << 20
 	for _, tc := range []struct {

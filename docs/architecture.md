@@ -14,6 +14,12 @@ never the reverse. The adapter owns the GitHub wire format and HTTP requests.
 The root uses its decoded release data directly, keeping JSON out of selection
 without a second release model or a provider interface.
 
+The root and the GitHub adapter share full SemVer and segment validation from
+[internal/release](../internal/release/rules.go). That package also owns the
+distribution basename rule, checksum parser and 64 KiB manifest limit.
+The root keeps release selection policy and maps checksum parse failures to
+public errors.
+
 ## From Check to Result
 
 1. [Check](../check.go) checks the context, validates repository path segments,
@@ -53,8 +59,8 @@ Consumers decide compatibility and obtain approval before installation.
    three times, only to the HTTPS distribution host
    `release-assets.githubusercontent.com`. It bounds and closes responses
    and verifies the byte counts against metadata.
-3. The root package validates all checksum records before requesting
-   artifact bytes. It streams the artifact into an exclusively created,
+3. The root uses the shared parser to validate all checksum records before
+   requesting artifact bytes. It streams the artifact into an exclusively created,
    private temporary file, hashing as it writes. File names from GitHub
    never determine the local path.
 4. Only a matching digest and successful close transfer ownership to the

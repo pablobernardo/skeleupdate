@@ -1,9 +1,8 @@
 package skeleupdate
 
 import (
-	"encoding/hex"
 	"errors"
-	"strings"
+	"fmt"
 	"testing"
 )
 
@@ -13,47 +12,24 @@ const (
 	fixtureLine   = fixtureDigest + "  " + fixtureName
 )
 
-func TestParseChecksums(t *testing.T) {
-	other := fixtureDigest + "  other archive.tar.gz"
-	boundary := fixtureDigest + "  " + strings.Repeat("a", 4096-66)
+func TestChecksumErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name, text string
 		want       error
+		line       int
 	}{
-		{"SkeleFoo v0.2.0", fixtureLine + "\n", nil},
-		{"multiple, uppercase hex, last line without LF", other + "\n" + strings.ToUpper(fixtureDigest) + "  " + fixtureName, nil},
-		{"record at limit", fixtureLine + "\n" + boundary + "\n", nil},
-		{"record beyond limit", fixtureLine + "\n" + boundary + "a", ErrInvalidChecksum},
-		{"missing", other, ErrChecksumNotFound},
-		{"empty manifest", "", ErrChecksumNotFound},
-		{"case-sensitive name", fixtureDigest + "  " + strings.ToUpper(fixtureName), ErrChecksumNotFound},
-		{"duplicate requested entry", fixtureLine + "\n" + fixtureLine, ErrAmbiguousChecksum},
-		{"duplicate unrelated entry", other + "\n" + fixtureLine + "\n" + other, ErrAmbiguousChecksum},
-		{"blank record", fixtureLine + "\n\n", ErrInvalidChecksum},
-		{"non-hex", "g" + fixtureLine[1:], ErrInvalidChecksum},
-		{"short digest", fixtureLine[1:], ErrInvalidChecksum},
-		{"single separator", fixtureDigest + " " + fixtureName, ErrInvalidChecksum},
-		{"triple separator", fixtureDigest + "   " + fixtureName, ErrInvalidChecksum},
-		{"binary mode", fixtureDigest + " *" + fixtureName, ErrInvalidChecksum},
-		{"no basename", fixtureDigest + "  ", ErrInvalidChecksum},
-		{"trailing space", fixtureLine + " ", ErrInvalidChecksum},
-		{"relative path after matching entry", fixtureLine + "\n" + fixtureDigest + "  ../another", ErrInvalidChecksum},
-		{"absolute path", fixtureDigest + "  /another", ErrInvalidChecksum},
-		{"Windows path", fixtureDigest + `  dir\another`, ErrInvalidChecksum},
-		{"drive prefix", fixtureDigest + "  C:another", ErrInvalidChecksum},
-		{"dot segment", fixtureDigest + "  ..", ErrInvalidChecksum},
-		{"control character", fixtureDigest + "  another\x00", ErrInvalidChecksum},
-		{"CRLF record", fixtureLine + "\r\n", ErrInvalidChecksum},
-		{"invalid UTF-8", fixtureDigest + "  another\xff", ErrInvalidChecksum},
+		{"missing record", "", ErrChecksumNotFound, 0},
+		{"malformed record", fixtureLine + "\nbad record", ErrInvalidChecksum, 2},
+		{"duplicate record", fixtureLine + "\n" + fixtureLine, ErrAmbiguousChecksum, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := parseChecksums(tc.text, fixtureName)
-			want := fixtureDigest
-			if tc.want != nil {
-				want = strings.Repeat("0", 64)
-			}
-			if !errors.Is(err, tc.want) || hex.EncodeToString(got[:]) != want {
-				t.Fatalf("digest = %x, err = %v; want %s, %v", got, err, want, tc.want)
+			_, err := parseChecksums(tc.text, fixtureName)
+			if tc.line == 0 {
+				if err != tc.want {
+					t.Errorf("error = %v; want sentinel %v", err, tc.want)
+				}
+			} else if errors.Unwrap(err) != tc.want || err.Error() != fmt.Sprintf("%v at line %d", tc.want, tc.line) {
+				t.Errorf("error = %v; want %v wrapped at line %d", err, tc.want, tc.line)
 			}
 		})
 	}
