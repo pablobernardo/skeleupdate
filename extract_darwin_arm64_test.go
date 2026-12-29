@@ -131,8 +131,12 @@ func TestExtractPreparedSnapshot(t *testing.T) {
 			}
 			gz := preparedGzip(t, data)
 			artifact, dir := preparedFixture(t, gz)
-			if _, err := extractPreparedSnapshot(t.Context(), artifact, dir, tc.entries[0].header.Name, tc.notices); err != nil {
+			snapshot, err := extractPreparedSnapshot(t.Context(), artifact, dir, tc.entries[0].header.Name, tc.notices)
+			if err != nil {
 				t.Fatal(err)
+			}
+			if !bytes.Equal(snapshot, gz) {
+				t.Fatal("extraction did not return the exact authenticated bytes for evidence")
 			}
 			var names []string
 			for i, entry := range tc.entries {

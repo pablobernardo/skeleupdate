@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+
+	"github.com/pablobernardo/skeleupdate/internal/archive"
 )
 
 var errPreparedExecutable = errors.New("skeleupdate: invalid prepared Darwin ARM64 executable")
@@ -22,10 +24,10 @@ func validatePreparedMachO(ctx context.Context, body io.Reader, length int64) er
 		platformMacOS    = 1
 		cpuSubtypeAll    = 0 // CPU_SUBTYPE_ARM64_ALL
 	)
-	if length < headerSize || length > maxPreparedTar {
+	if length < headerSize || length > archive.MaxTarBytes {
 		return errPreparedExecutable
 	}
-	r := bufio.NewReader(preparedContextReader{ctx, body})
+	r := bufio.NewReader(archive.WithContext(ctx, body))
 	var raw [headerSize]byte
 	word := binary.LittleEndian.Uint32
 	if _, err := io.ReadFull(r, raw[:]); err != nil {

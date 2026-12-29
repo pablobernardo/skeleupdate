@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 	"golang.org/x/sys/unix"
 )
@@ -47,7 +48,7 @@ func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy 
 		case Absent:
 			return tx.publishInitial(ctx, policy, remoteInstallationRelease(transport), next)
 		case Managed:
-			if semver.Compare(fullVersion(policy.release.Tag), fullVersion(record.Active)) <= 0 {
+			if semver.Compare(release.FullVersion(policy.release.Tag), release.FullVersion(record.Active)) <= 0 {
 				return fmt.Errorf("skeleupdate: update must be strictly newer than the active version: %w", ErrInvalidVersion)
 			}
 			authorized = true

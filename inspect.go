@@ -4,6 +4,8 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+
+	"github.com/pablobernardo/skeleupdate/internal/release"
 )
 
 // InspectConfig names an installation and its launcher. Product is an ASCII
@@ -74,7 +76,7 @@ func InspectForUpdate(cfg InspectConfig) (info InstallationInfo, updateCompatibl
 	if inspectInstallation == nil {
 		return InstallationInfo{}, false, errors.ErrUnsupported
 	}
-	if !validSegment(cfg.Product) || !validAssetBasename(cfg.Executable) ||
+	if !release.ValidSegment(cfg.Product) || !release.ValidAssetBasename(cfg.Executable) ||
 		!cleanAbsolute(cfg.Home) || !cleanAbsolute(cfg.Launcher) {
 		return InstallationInfo{}, false, ErrInvalidConfig
 	}

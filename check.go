@@ -1,14 +1,12 @@
-// Package skeleupdate discovers stable GitHub releases and downloads artifacts
-// with integrity checks or explicit publisher authentication.
 package skeleupdate
 
 import (
 	"context"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/pablobernardo/skeleupdate/internal/github"
+	"github.com/pablobernardo/skeleupdate/internal/release"
 )
 
 // Check compares an installed version with the highest stable public release.
@@ -34,23 +32,11 @@ func check(ctx context.Context, cfg Config, baseURL string) (Result, error) {
 	return selectRelease(cfg, releases)
 }
 
-func validSegment(s string) bool {
-	if s == "" || s == "." || s == ".." {
-		return false
-	}
-	for _, r := range s {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_.", r)) {
-			return false
-		}
-	}
-	return true
-}
-
 func validateCheck(ctx context.Context, cfg Config) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if cfg.AssetName == nil || !validSegment(cfg.Owner) || !validSegment(cfg.Repository) {
+	if cfg.AssetName == nil || !release.ValidSegment(cfg.Owner) || !release.ValidSegment(cfg.Repository) {
 		return ErrInvalidConfig
 	}
 	return validateVersion(cfg.CurrentVersion)

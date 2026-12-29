@@ -1,4 +1,4 @@
-// Package authenticity verifies detached release manifest signatures.
+// Package authenticity verifies detached release manifest signatures and binds them to an expected release.
 package authenticity
 
 import "aead.dev/minisign"
@@ -6,18 +6,19 @@ import "aead.dev/minisign"
 // MaxSignatureBytes caps the signature including both comments.
 const MaxSignatureBytes = 4096
 
-// Verify returns the authenticated trusted comment for a modern, prehashed
-// Ed25519 signature. The caller must compare it to the expected release.
-func Verify(key string, manifest, signature []byte) (string, bool) {
+// Verify checks a modern, prehashed Ed25519 signature, then compares its
+// trusted comment to the expected release identity exactly as supplied.
+func Verify(key string, manifest, signature []byte, owner, repository, product, tag string) bool {
 	var public minisign.PublicKey
 	if len(key) != 56 || public.UnmarshalText([]byte(key)) != nil ||
 		public.Algorithm() != minisign.EdDSA || public.String() != key {
-		return "", false
+		return false
 	}
 	var sig minisign.Signature
 	if len(signature) > MaxSignatureBytes || sig.UnmarshalText(signature) != nil ||
 		sig.Algorithm != minisign.HashEdDSA || !minisign.Verify(public, manifest, signature) {
-		return "", false
+		return false
 	}
-	return sig.TrustedComment, true
+	want := "skeleupdate-v1 github.com/" + owner + "/" + repository + " " + product + " " + tag
+	return sig.TrustedComment == want
 }

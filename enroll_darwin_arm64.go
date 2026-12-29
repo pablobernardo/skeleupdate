@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/pablobernardo/skeleupdate/internal/authenticity"
-	"github.com/pablobernardo/skeleupdate/internal/github"
+	"github.com/pablobernardo/skeleupdate/internal/release"
 )
 
 func enrollLocal(ctx context.Context, cfg InstallConfig, tag, directory string) error {
@@ -44,7 +44,7 @@ func enrollLocal(ctx context.Context, cfg InstallConfig, tag, directory string) 
 // Pin the source directory once. Only verified bytes cross into the private
 // workspace; extraction and evidence retention never reopen the source.
 func localInstallationRelease(directory string) acquireInstallationRelease {
-	return func(ctx context.Context, release AuthenticatedDownloadConfig, workspace string) (_ AuthenticatedArtifact, _ signedReleaseManifest, err error) {
+	return func(ctx context.Context, cfg AuthenticatedDownloadConfig, workspace string) (_ AuthenticatedArtifact, _ signedReleaseManifest, err error) {
 		var artifact AuthenticatedArtifact
 		var proof signedReleaseManifest
 		source, err := os.OpenFile(directory, preparationDirFlags, 0)
@@ -52,7 +52,7 @@ func localInstallationRelease(directory string) acquireInstallationRelease {
 			return artifact, proof, err
 		}
 		defer func() { err = errors.Join(err, source.Close()) }()
-		manifest, err := readLocalMaterial(ctx, source, preparedManifest, github.MaxChecksumBytes)
+		manifest, err := readLocalMaterial(ctx, source, preparedManifest, release.MaxChecksumBytes)
 		if err != nil {
 			return artifact, proof, err
 		}
@@ -60,14 +60,14 @@ func localInstallationRelease(directory string) acquireInstallationRelease {
 		if err != nil {
 			return artifact, proof, err
 		}
-		if err := release.verifyReleaseManifest(manifest, signature); err != nil {
+		if err := cfg.verifyReleaseManifest(manifest, signature); err != nil {
 			return artifact, proof, err
 		}
-		digest, err := parseChecksums(string(manifest), release.AssetName)
+		digest, err := parseChecksums(string(manifest), cfg.AssetName)
 		if err != nil {
 			return artifact, proof, err
 		}
-		archive, err := readLocalMaterial(ctx, source, release.AssetName, release.MaxBytes)
+		archive, err := readLocalMaterial(ctx, source, cfg.AssetName, cfg.MaxBytes)
 		if err != nil {
 			return artifact, proof, err
 		}

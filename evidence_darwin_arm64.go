@@ -14,8 +14,9 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/pablobernardo/skeleupdate/internal/archive"
 	"github.com/pablobernardo/skeleupdate/internal/authenticity"
-	"github.com/pablobernardo/skeleupdate/internal/github"
+	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 	"golang.org/x/sys/unix"
 )
@@ -39,9 +40,9 @@ type preparedVersionPolicy struct {
 
 func (p preparedVersionPolicy) archiveLimit() (int64, error) {
 	r := p.release
-	if p.assetName == nil || !validSegment(p.product) || r.Product != p.product || r.PublicKey == "" ||
-		!validSegment(r.Owner) || !validSegment(r.Repository) || !installationTag(r.Tag) ||
-		semver.Prerelease(fullVersion(r.Tag)) != "" || r.MaxBytes < 0 || !validAssetBasename(r.AssetName) ||
+	if p.assetName == nil || !release.ValidSegment(p.product) || r.Product != p.product || r.PublicKey == "" ||
+		!release.ValidSegment(r.Owner) || !release.ValidSegment(r.Repository) || !installationTag(r.Tag) ||
+		semver.Prerelease(release.FullVersion(r.Tag)) != "" || r.MaxBytes < 0 || !release.ValidAssetBasename(r.AssetName) ||
 		r.AssetName == preparedManifest || r.AssetName == preparedSignature || r.AssetName != p.assetName(r.Tag, "darwin_arm64") {
 		return 0, ErrInvalidConfig
 	}
@@ -133,7 +134,7 @@ func prepareInstallationVersion(ctx context.Context, workspace string, policy pr
 	return path, nil
 }
 
-func storePreparedEvidence(ctx context.Context, parent *os.File, tag string, proof signedReleaseManifest, archive []byte, device int32) (err error) {
+func storePreparedEvidence(ctx context.Context, parent *os.File, tag string, proof signedReleaseManifest, snapshot []byte, device int32) (err error) {
 	version, _, err := openPreparedEntry(parent, tag, os.ModeDir, 0700, device)
 	if err != nil {
 		return err
@@ -147,13 +148,13 @@ func storePreparedEvidence(ctx context.Context, parent *os.File, tag string, pro
 		return err
 	}
 	defer func() { err = errors.Join(err, dir.Close()) }()
-	for _, file := range []preparedFile{
-		{preparedManifest, []byte(proof.manifest), 0600},
-		{preparedSignature, []byte(proof.signature), 0600},
-		{preparedArchive, archive, 0600},
+	for _, file := range []archive.File{
+		{Name: preparedManifest, Data: []byte(proof.manifest), Mode: 0600},
+		{Name: preparedSignature, Data: []byte(proof.signature), Mode: 0600},
+		{Name: preparedArchive, Data: snapshot, Mode: 0600},
 	} {
 		if err := writePreparedFile(ctx, int(dir.Fd()), file); err != nil {
-			return fmt.Errorf("retain %q: %w", file.name, err)
+			return fmt.Errorf("retain %q: %w", file.Name, err)
 		}
 	}
 	return nil
@@ -199,7 +200,7 @@ func reauthorizePreparedVersion(ctx context.Context, parent *os.File, policy pre
 	if err := exactPreparedEntries(dir, preparedManifest, preparedSignature, preparedArchive); err != nil {
 		return err
 	}
-	manifest, err := readPreparedEntry(ctx, dir, preparedManifest, 0600, github.MaxChecksumBytes, device)
+	manifest, err := readPreparedEntry(ctx, dir, preparedManifest, 0600, release.MaxChecksumBytes, device)
 	if err != nil {
 		return err
 	}
@@ -226,14 +227,14 @@ func reauthorizePreparedVersion(ctx context.Context, parent *os.File, policy pre
 		return fmt.Errorf("read retained preparation archive: %w", err)
 	}
 	for _, file := range files {
-		got, err := readPreparedEntry(ctx, version, file.name, file.mode, int64(len(file.data)), device)
+		got, err := readPreparedEntry(ctx, version, file.Name, file.Mode, int64(len(file.Data)), device)
 		if err != nil {
 			return err
 		}
-		if !bytes.Equal(got, file.data) {
-			return fmt.Errorf("verify prepared %q: %w", file.name, ErrChecksumMismatch)
+		if !bytes.Equal(got, file.Data) {
+			return fmt.Errorf("verify prepared %q: %w", file.Name, ErrChecksumMismatch)
 		}
-		if file.name == policy.executable {
+		if file.Name == policy.executable {
 			if err := validatePreparedMachO(ctx, bytes.NewReader(got), int64(len(got))); err != nil {
 				return fmt.Errorf("validate prepared executable: %w", err)
 			}
@@ -337,7 +338,7 @@ func readSizedPreparation(ctx context.Context, f *os.File, size, limit int64) ([
 		return nil, fmt.Errorf("read prepared %q: %w", f.Name(), ErrDownloadTooLarge)
 	}
 	data := make([]byte, size+1)
-	n, err := io.ReadFull(preparedContextReader{ctx, f}, data)
+	n, err := io.ReadFull(archive.WithContext(ctx, f), data)
 	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 		return nil, err
 	}

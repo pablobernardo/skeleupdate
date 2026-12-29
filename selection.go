@@ -2,33 +2,17 @@ package skeleupdate
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/pablobernardo/skeleupdate/internal/github"
+	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 )
 
 func validateVersion(version string) error {
-	if fullVersion(version) == "" {
+	if release.FullVersion(version) == "" {
 		return fmt.Errorf("%w: %q", ErrInvalidVersion, version)
 	}
 	return nil
-}
-
-// fullVersion returns the v-prefixed form for semver, or an empty string on failure.
-func fullVersion(version string) string {
-	if !strings.HasPrefix(version, "v") {
-		version = "v" + version
-	}
-	core := version
-	if end := strings.IndexAny(version, "-+"); end >= 0 {
-		core = version[:end]
-	}
-	// x/mod/semver also accepts vMAJOR and vMAJOR.MINOR; require all three parts.
-	if strings.Count(core, ".") != 2 || !semver.IsValid(version) {
-		return ""
-	}
-	return version
 }
 
 func highestStable(releases []github.Release) (github.Release, string, bool) {
@@ -39,7 +23,7 @@ func highestStable(releases []github.Release) (github.Release, string, bool) {
 		if candidate.Draft || candidate.Prerelease {
 			continue
 		}
-		version := fullVersion(candidate.Tag)
+		version := release.FullVersion(candidate.Tag)
 		if version == "" || semver.Prerelease(version) != "" {
 			continue
 		}
@@ -64,7 +48,7 @@ func selectRelease(cfg Config, releases []github.Release) (Result, error) {
 	}
 
 	result := Result{CurrentVersion: cfg.CurrentVersion, LatestVersion: latest.Tag}
-	switch semver.Compare(fullVersion(cfg.CurrentVersion), latestVersion) {
+	switch semver.Compare(release.FullVersion(cfg.CurrentVersion), latestVersion) {
 	case 0:
 		result.Status = UpToDate
 		return result, nil

@@ -5,6 +5,7 @@ package skeleupdate
 import (
 	"context"
 
+	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 )
 
@@ -17,7 +18,7 @@ func install(ctx context.Context, cfg InstallConfig, expected *string, tag strin
 	}
 	if expected != nil {
 		for _, version := range []string{*expected, tag} {
-			if !installationTag(version) || semver.Prerelease(fullVersion(version)) != "" {
+			if !installationTag(version) || semver.Prerelease(release.FullVersion(version)) != "" {
 				return ErrInvalidVersion
 			}
 		}

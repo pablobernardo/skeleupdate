@@ -12,9 +12,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/pablobernardo/skeleupdate/internal/authenticity"
+	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 )
 
@@ -52,9 +52,6 @@ type ReleaseAsset struct{ ID, Size int64 }
 // ReleaseAssets pairs the requested asset with SHA256SUMS from the same release.
 type ReleaseAssets struct{ Artifact, Checksums, signature ReleaseAsset }
 
-// MaxChecksumBytes caps the SHA256SUMS asset for both download paths.
-const MaxChecksumBytes = 64 << 10
-
 const signatureName = "SHA256SUMS.minisig"
 
 // LookupSigned also fetches the detached signature, without trusting it.
@@ -66,7 +63,7 @@ func (c *AssetClient) LookupSigned(ctx context.Context, owner, repo, tag, name s
 	if err != nil {
 		return ReleaseAssets{}, nil, err
 	}
-	if assets.Checksums.Size > MaxChecksumBytes {
+	if assets.Checksums.Size > release.MaxChecksumBytes {
 		return ReleaseAssets{}, nil, ErrAssetTooLarge
 	}
 	var signature bytes.Buffer
@@ -87,9 +84,8 @@ func (c *AssetClient) lookup(ctx context.Context, owner, repo, tag, name string,
 	if err != nil {
 		return result, err
 	}
-	version := "v" + strings.TrimPrefix(tag, "v")
-	core, _, _ := strings.Cut(version, "+")
-	if !semver.IsValid(version) || strings.Count(core, ".") != 2 || semver.Prerelease(version) != "" || name == "" || name == "SHA256SUMS" {
+	version := release.FullVersion(tag)
+	if version == "" || semver.Prerelease(version) != "" || name == "" || name == "SHA256SUMS" {
 		return result, ErrInvalidConfig
 	}
 	resp, err := c.get(ctx, base+"/tags/"+url.PathEscape(tag), "application/vnd.github+json", 0)
@@ -124,11 +120,8 @@ func (c *AssetClient) lookup(ctx context.Context, owner, repo, tag, name string,
 }
 
 func assetReleaseURL(owner, repo string) (string, error) {
-	const allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
-	for _, segment := range []string{owner, repo} {
-		if segment == "" || segment == "." || segment == ".." || strings.Trim(segment, allowed) != "" {
-			return "", ErrInvalidConfig
-		}
+	if !release.ValidSegment(owner) || !release.ValidSegment(repo) {
+		return "", ErrInvalidConfig
 	}
 	return "https://api.github.com/repos/" + owner + "/" + repo + "/releases", nil
 }

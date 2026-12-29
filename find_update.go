@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pablobernardo/skeleupdate/internal/github"
+	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 )
 
@@ -46,7 +47,7 @@ func findUpdate(ctx context.Context, cfg Config, baseURL string) (string, error)
 		}
 		seen[release.ID] = true
 	}
-	current := fullVersion(cfg.CurrentVersion)
+	current := release.FullVersion(cfg.CurrentVersion)
 	candidate, version, ambiguous := highestStable(releases)
 	if version == "" {
 		return "", ErrNoStableRelease

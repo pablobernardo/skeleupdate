@@ -14,6 +14,18 @@ never the reverse. The adapter owns the GitHub wire format and HTTP requests.
 The root uses its decoded release data directly, keeping JSON out of selection
 without a second release model or a provider interface.
 
+The root and the GitHub adapter share full SemVer and segment validation from
+[internal/release](../internal/release/rules.go). That package also owns the
+distribution basename rule, checksum parser and 64 KiB manifest limit.
+The root keeps release selection policy and maps checksum parse failures to
+public errors.
+
+[internal/archive](../internal/archive/archive.go) validates payload names
+using those same segment rules and parses bounded gzip/USTAR snapshots without
+filesystem access. Staging and offline reauthorization share this parser.
+The root authenticates the bytes before parsing, preserves public errors, and
+owns filesystem safety checks, Mach-O validation, staging and evidence I/O.
+
 ## From Check to Result
 
 1. [Check](../check.go) checks the context, validates repository path segments,
@@ -53,8 +65,8 @@ Consumers decide compatibility and obtain approval before installation.
    three times, only to the HTTPS distribution host
    `release-assets.githubusercontent.com`. It bounds and closes responses
    and verifies the byte counts against metadata.
-3. The root package validates all checksum records before requesting
-   artifact bytes. It streams the artifact into an exclusively created,
+3. The root uses the shared parser to validate all checksum records before
+   requesting artifact bytes. It streams the artifact into an exclusively created,
    private temporary file, hashing as it writes. File names from GitHub
    never determine the local path.
 4. Only a matching digest and successful close transfer ownership to the
@@ -71,10 +83,13 @@ lookup before any temporary file is created:
    the bounded signature and manifest, never the main archive first.
 2. [The internal verifier](../internal/authenticity/verify.go) restricts the
    signature profile and uses `aead.dev/minisign` to verify the exact bytes
-   and trusted comment. The untrusted comment has no authority.
-3. Compare the authenticated identity literally with the configured repository,
-   product and tag. Feed the same manifest bytes to the checksum parser.
-   Only successful handoff produces a nonzero opaque authenticated result.
+   and trusted comment. It then compares the authenticated identity literally
+   with the configured owner, repository, product and tag. The untrusted
+   comment has no authority.
+3. The root maps verification failure to `ErrAuthentication` through the same
+   helper used for local acquisition and offline reauthorization. On success,
+   the same manifest bytes go to the checksum parser. Only successful handoff
+   produces a nonzero opaque authenticated result.
 
 All calls leave GitHub metadata untrusted. See the [security boundary](../SECURITY.md).
 
@@ -271,5 +286,5 @@ same policy, archive parser and evidence checks. Moving the transaction into
 `internal/installation` now would split those invariants across a new
 boundary or require another model. The GitHub adapter stays transport-only
 and the internal signature verifier knows nothing about installation paths.
-There is no separate archive caller that needs an `internal/archive` API;
-revisit that boundary when an independent caller needs the same format.
+The archive package is limited to portable validation and parsing; it does not
+own any installation or transaction state.
