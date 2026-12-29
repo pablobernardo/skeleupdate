@@ -20,6 +20,12 @@ distribution basename rule, checksum parser and 64 KiB manifest limit.
 The root keeps release selection policy and maps checksum parse failures to
 public errors.
 
+[internal/archive](../internal/archive/archive.go) validates payload names
+using those same segment rules and parses bounded gzip/USTAR snapshots without
+filesystem access. Staging and offline reauthorization share this parser.
+The root authenticates the bytes before parsing, preserves public errors, and
+owns filesystem safety checks, Mach-O validation, staging and evidence I/O.
+
 ## From Check to Result
 
 1. [Check](../check.go) checks the context, validates repository path segments,
@@ -280,5 +286,5 @@ same policy, archive parser and evidence checks. Moving the transaction into
 `internal/installation` now would split those invariants across a new
 boundary or require another model. The GitHub adapter stays transport-only
 and the internal signature verifier knows nothing about installation paths.
-There is no separate archive caller that needs an `internal/archive` API;
-revisit that boundary when an independent caller needs the same format.
+The archive package is limited to portable validation and parsing; it does not
+own any installation or transaction state.
