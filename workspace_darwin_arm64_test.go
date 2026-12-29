@@ -128,10 +128,15 @@ func TestPreparationDoesNotDeleteReplacement(t *testing.T) {
 	cfg, policy := workspaceFixture(t)
 	before := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
 	callbackErr := errors.New("callback error")
+	moved := filepath.Join(cfg.Home, "moved")
+	var original os.FileInfo
 	var replacement string
 	err := withTestScratch(t, cfg, policy, func(dir string) error {
 		replacement = dir
-		mustWorkspace(t, os.Rename(dir, filepath.Join(cfg.Home, "moved")))
+		info, err := os.Lstat(dir)
+		mustWorkspace(t, err)
+		original = info
+		mustWorkspace(t, os.Rename(dir, moved))
 		mustWorkspace(t, os.Mkdir(dir, 0700))
 		return errors.Join(callbackErr, os.WriteFile(filepath.Join(dir, "keep"), []byte("replacement"), 0600))
 	})
@@ -145,5 +150,10 @@ func TestPreparationDoesNotDeleteReplacement(t *testing.T) {
 	if readErr != nil || string(got) != "replacement" {
 		t.Fatalf("replacement changed: %q, %v", got, readErr)
 	}
-	assertWorkspacePreserved(t, cfg, before, replacement, filepath.Join(cfg.Home, "moved"))
+	info, err := os.Lstat(moved)
+	mustWorkspace(t, err)
+	if !os.SameFile(original, info) {
+		t.Fatal("cleanup replaced the moved workspace")
+	}
+	assertWorkspacePreserved(t, cfg, before, replacement, moved)
 }

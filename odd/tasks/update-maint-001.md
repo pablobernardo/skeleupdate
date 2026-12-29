@@ -16,7 +16,8 @@ revisión formal.” Local GPUI, metrics and delivery limits per L1.
 ## Tasks
 
 - [x] T1 S1,S2,S4 — Use real preparation and extraction; inline; 945d54b.
-- [ ] T1b S1,S2,S4 — Retire legacy workspace and migrate safety checks; inline; pending.
+- [x] T1b S1,S2,S4 — Retire legacy workspace and migrate safety checks; inline; 155a5e1.
+- [ ] T1c S2,S4 — Pin workspace survival, ACL preservation and unsupported staging; inline; pending.
 - [ ] T2 S3,S4 — Compare exported API, record evidence; inline; pending.
 
 ## Log
@@ -158,3 +159,5 @@ que realmente impidan su publicación.
 ```
 
 L2 FOO-ENG-001: 07:50:24–07:58:42 UTC. +221/-108. Independent native 26/26 and wrong-key refusal unchanged. GPUI review-0c075d41ab8f4704 approved, 4 runs, 49,819 tokens, 67.32 s, no corrections. Follow up R2-001 and R3-001 in workspace tests.
+
+L3 FOO-ENG-001: 07:58:42–08:05:26 UTC. +70/-214. Independent native 26+2, race and local workflow passed. GPUI review-b3b851f7c26a95fc approved, 4 runs, 50,970 tokens, 81.97 s, no corrections. Separate test slice for R3-001 through R3-003; no delivery authorized.
