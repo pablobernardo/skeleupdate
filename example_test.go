@@ -84,6 +84,38 @@ func ExampleInspectForUpdate() {
 	// platform, or guarantee that Install will succeed.
 }
 
+func ExampleFindUpdate() {
+	cfg := exampleInstallConfig()
+	tag, err := skeleupdate.FindUpdate(context.Background(), skeleupdate.Config{
+		Owner: cfg.Owner, Repository: cfg.Repository, CurrentVersion: "v1.2.2",
+		AssetName: func(tag string) string { return cfg.AssetName(tag, "darwin_arm64") },
+	})
+	switch {
+	case errors.Is(err, skeleupdate.ErrIncompleteDiscovery):
+		fmt.Println("Could not establish availability:", err)
+	case err != nil:
+		fmt.Println(err)
+	case tag == "":
+		fmt.Println("No newer release with this asset")
+	default:
+		fmt.Println("Candidate for compatibility checks and approval:", tag)
+	}
+}
+
+func ExampleUpdate() {
+	cfg := exampleInstallConfig()
+	// These exact tags were approved separately, not inferred from discovery.
+	const from, to = "v1.2.2", "v1.2.3"
+	err := skeleupdate.Update(context.Background(), cfg, from, to)
+	if err != nil {
+		info, inspectErr := skeleupdate.InspectInstallation(cfg.InspectConfig)
+		fmt.Printf("Update failed: %v; inspect: %+v (%v)\n", err, info, inspectErr)
+		if errors.Is(err, skeleupdate.ErrActiveChanged) {
+			fmt.Println("Request fresh approval before updating")
+		}
+	}
+}
+
 func ExampleInstall() {
 	ctx := context.Background()
 	cfg := exampleInstallConfig()

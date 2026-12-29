@@ -1,6 +1,7 @@
 # SkeleUpdate documentation
 
 - [Install the Go module](../README.md#install). Check [GitHub Releases](https://github.com/pablobernardo/skeleupdate/releases) for published versions.
+- [Choose an operation](../README.md#choose-an-operation) for discovery, installation, authorized updates, recovery or rollback.
 - [Go reference](https://pkg.go.dev/github.com/pablobernardo/skeleupdate) lists the published API.
 - [Download and verify](../README.md#download-and-verify-an-artifact) covers SHA-256 integrity.
 - [Authenticate a release](../README.md#authenticate-a-release) covers signing and key pinning.

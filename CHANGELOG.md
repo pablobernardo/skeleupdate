@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.6.0
+
+- [FindUpdate](README.md#find-the-highest-newer-release-with-an-asset) returns
+  the highest newer stable tag with the requested uploaded asset. An incomplete
+  inventory is not proof of absence. `Check` still examines the highest stable
+  release without choosing an older candidate.
+- [Update](README.md#install-and-recover-a-managed-installation) binds an upgrade
+  to the approved source and target tags. It never enrolls an absent installation.
+  Use `errors.Is` with `ErrActiveChanged`, `ErrUpdateUnavailable` and, for
+  discovery, `ErrIncompleteDiscovery`.
+
+Existing APIs, dependencies and installation records are unchanged.
+See [Choose an operation](README.md#choose-an-operation).
+
 ## v0.5.0
 
 Adds [`EnrollLocal`](README.md#enroll-from-local-release-materials) for an
