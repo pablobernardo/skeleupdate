@@ -125,8 +125,7 @@ or other writers, no extended ACLs, and one writable local APFS volume with
 ownership enabled. The caller supplies stable trusted ancestors, including
 those above the checked parents. The nonblocking Home-parent lock precedes
 any occupancy decision; the Home inode lock precedes staging or publication
-and stays held through the synchronous continuation and cleanup. Existing
-payload-only preparation uses the same Home inode lock. Distinct
+and stays held through the synchronous continuation and cleanup. Distinct
 installations with the same direct Home parent contend for its lock, even
 if their launchers and versions are unrelated. Exclusion is cooperative,
 not protection from a hostile process running as the same user.

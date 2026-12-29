@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -53,7 +52,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 		{name: "wrong pin", wrongPin: true, want: ErrAuthentication, requests: "MSC"},
 		{name: "invalid signature", badSignature: true, want: ErrAuthentication, requests: "MSC"},
 		{name: "other artifact", editRelease: func(c *AuthenticatedDownloadConfig) {
-			c.AssetName = "skelefoo_alt_v2.0.0_darwin_arm64.tar.gz"
+			c.AssetName = "skelefoo_alt_v3.0.0_darwin_arm64.tar.gz"
 		}, want: ErrInvalidConfig},
 		{name: "other platform name", editRelease: func(c *AuthenticatedDownloadConfig) {
 			c.AssetName = "skelefoo_v3.0.0_linux_arm64.tar.gz"
@@ -78,9 +77,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 		{name: "oversized build tool count", editExecutable: editPreparedTestWord(52, 0xffffffff), want: errPreparedExecutable, requests: "MSCA"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, existing := publicationFixture(t)
-			confirmedPublicationFixture(t, cfg, existing)
-			current, _ := existing("v2.0.0")
+			cfg, current := workspaceFixture(t)
 			root := filepath.Dir(cfg.Home)
 
 			local := cfg
@@ -203,6 +200,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 					}
 				}
 				assertPublicationLocked(t, cfg.Home)
+				assertWorkspacePreserved(t, cfg, before, dir)
 				return tc.want
 			})
 			wantCalls := 0
@@ -213,9 +211,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 				t.Errorf("err = %v, callback calls = %d, requests = %q; want %v, %d, %q", err, calls, requests, tc.want, wantCalls, tc.requests)
 			}
 
-			if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
-				t.Fatal("preparation changed the existing installation or left scratch files")
-			}
+			assertWorkspacePreserved(t, cfg, before)
 			if tc.unsafe {
 				assertPreparationMode(t, cfg.Home, os.ModeDir|0720)
 			}

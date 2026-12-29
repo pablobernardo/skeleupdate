@@ -17,12 +17,12 @@ func TestPreparationWithoutCGO(t *testing.T) {
 		Home:       filepath.Join(root, "home"),
 		Launcher:   filepath.Join(root, "demo"),
 	}
-	err := withPreparationDir(cfg, func(string) error {
+	err := withLockedInstallation(t.Context(), cfg, func(*lockedInstallation) error {
 		t.Error("preparation without cgo reached the callback")
 		return nil
 	})
 	if !errors.Is(err, errors.ErrUnsupported) {
-		t.Errorf("withPreparationDir() = %v, want errors.ErrUnsupported", err)
+		t.Errorf("withLockedInstallation() = %v, want errors.ErrUnsupported", err)
 	}
 	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
 		t.Errorf("preparation changed the empty fixture: entries %v, error %v", entries, err)

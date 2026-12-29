@@ -15,7 +15,7 @@ revisión formal.” Local GPUI, metrics and delivery limits per L1.
 
 ## Tasks
 
-- [ ] T1 S1,S2,S4 — Use real preparation and extraction; inline; pending.
+- [x] T1 S1,S2,S4 — Use real preparation and extraction; inline; 945d54b.
 - [ ] T1b S1,S2,S4 — Retire legacy workspace and migrate safety checks; inline; pending.
 - [ ] T2 S3,S4 — Compare exported API, record evidence; inline; pending.
 
@@ -156,3 +156,5 @@ Al finalizar, presenta la valoración definitiva
 de preparación para v0.3.0 y los únicos pendientes
 que realmente impidan su publicación.
 ```
+
+L2 FOO-ENG-001: 07:50:24–07:58:42 UTC. +221/-108. Independent native 26/26 and wrong-key refusal unchanged. GPUI review-0c075d41ab8f4704 approved, 4 runs, 49,819 tokens, 67.32 s, no corrections. Follow up R2-001 and R3-001 in workspace tests.
