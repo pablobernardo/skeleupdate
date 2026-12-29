@@ -14,7 +14,8 @@
 | [UPDATE-CI-001](update-ci-001.md) | Native macOS ARM64 CI with and without cgo | Integrated in [#12](https://github.com/pablobernardo/skeleupdate/pull/12) |
 | [UPDATE-003C](update-003c.md) | Initial installation, activation and recovery | Merged in [#13](https://github.com/pablobernardo/skeleupdate/pull/13)–[#16](https://github.com/pablobernardo/skeleupdate/pull/16) |
 | [UPDATE-003D](update-003d.md) | Explicit rollback, version inspection, and native crash and contention coverage | Integrated in [#17](https://github.com/pablobernardo/skeleupdate/pull/17) |
-| [UPDATE-MAINT-001 / UPDATE-API-001](update-maint-001.md) | Preparation cleanup and v0.2.0 API comparison | Local only |
+| [UPDATE-MAINT-001 / UPDATE-API-001](update-maint-001.md) | Preparation cleanup and v0.2.0 API comparison | Integrated in [#18](https://github.com/pablobernardo/skeleupdate/pull/18) |
+| [UPDATE-REL-002](update-rel-002.md) | v0.3.0 documentation and validation | Candidate |
 
 [PR #1](https://github.com/pablobernardo/skeleupdate/pull/1) integrated the package layout before the
 [v0.1.0 release](../../CHANGELOG.md). External module consumption passed.

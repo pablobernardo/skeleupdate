@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.3.0
+
+Adds managed updates without changing the existing discovery and download APIs.
+
+- `Inspect` reports layout status on macOS and Linux. `InspectInstallation`
+  also reports confirmed and retained tags. Neither authorizes a change.
+- `Install` enrolls an absent installation or upgrades a managed one to a
+  strictly newer stable tag using a consumer-pinned Minisign key.
+- `Recover` reconciles a recorded transition offline. `Rollback` requires
+  explicit approval of the exact active and previous tags. Reversing the
+  exchange requires new approval. Both reverify retained evidence offline.
+
+Mutations require macOS ARM64 with cgo and a writable local APFS volume
+with ownership enabled. Inspect before retrying after errors: a change may
+already be visible. The consumer owns configuration, trust, backups and data
+compatibility. See the [examples](example_test.go) and
+[security boundary](SECURITY.md#managed-installation-boundary).
+
 ## v0.2.0
 
 Requires Go 1.27.5 or later. Choose the operation that matches your trust policy:
