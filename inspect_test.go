@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"syscall"
@@ -73,6 +74,17 @@ func TestInspect(t *testing.T) {
 			}
 			if info, err := su.InspectInstallation(cfg); info != wantInfo || err != nil {
 				t.Errorf("InspectInstallation() = %+v, %v; want %+v, nil", info, err, wantInfo)
+			}
+			root := filepath.Dir(cfg.Home)
+			if tt.change == "missing parent" {
+				root = filepath.Dir(cfg.Launcher)
+			}
+			before := inspectTree(t, root)
+			if info, compatible, err := su.InspectForUpdate(cfg); info != wantInfo || compatible || err != nil {
+				t.Errorf("InspectForUpdate() = %+v, %v, %v; want %+v, false, nil", info, compatible, err, wantInfo)
+			}
+			if after := inspectTree(t, root); !reflect.DeepEqual(before, after) {
+				t.Errorf("InspectForUpdate changed tree: before = %v; after = %v", before, after)
 			}
 			if got == su.Managed || got == su.RecoveryRequired || tt.change == "linked descendant alias" || tt.change == "incomplete tag" {
 				data, err := os.ReadFile(filepath.Join(cfg.Home, "state", "installation.json"))
@@ -408,6 +420,9 @@ func TestInspectErrors(t *testing.T) {
 			}
 			if info, err := su.InspectInstallation(cfg); info != (su.InstallationInfo{}) || !errors.Is(err, tt.wantErr) {
 				t.Errorf("InspectInstallation() = %+v, %v; want zero result and %v", info, err, tt.wantErr)
+			}
+			if info, compatible, err := su.InspectForUpdate(cfg); info != (su.InstallationInfo{}) || compatible || !errors.Is(err, tt.wantErr) {
+				t.Errorf("InspectForUpdate() = %+v, %v, %v; want zero result, false and %v", info, compatible, err, tt.wantErr)
 			}
 		})
 	}

@@ -70,6 +70,20 @@ func ExampleDownloadAuthenticated() {
 	fmt.Printf("Authenticated %d bytes with SHA-256 %s\n", file.Size, file.SHA256)
 }
 
+func ExampleInspectForUpdate() {
+	cfg := exampleInstallConfig().InspectConfig
+	info, compatible, err := skeleupdate.InspectForUpdate(cfg)
+	if err != nil {
+		fmt.Println("Could not inspect:", err)
+		return
+	}
+	fmt.Printf("Status: %v; confirmed: %q; retained: %q\n", info.Status, info.ActiveTag, info.PreviousTag)
+	fmt.Println("Administratively compatible with a managed update:", compatible)
+	// This is a report, not approval to mutate. Compatibility does not
+	// authenticate the installation, mean Install is available on this
+	// platform, or guarantee that Install will succeed.
+}
+
 func ExampleInstall() {
 	ctx := context.Background()
 	cfg := exampleInstallConfig()

@@ -228,10 +228,19 @@ Use `Inspect` on macOS or Linux to check a known layout, or
 private files. Both accept the same `InspectConfig`: set `Product` and
 `Executable`, and give `Home` and `Launcher` as clean absolute paths.
 
-A consumer can combine `Check` and `InspectInstallation` for a descriptive
-`--dry-run`: show the confirmed version, retained version and proposed tag.
-This is not a library command or an installation simulation. It does not
-authenticate the proposed archive, authorize the switch or guarantee success.
+For a descriptive `--dry-run`, combine `Check` with
+[`InspectForUpdate`](example_test.go) (added in v0.4.0) to show the proposed
+tag, registered tags and administrative compatibility. `InspectForUpdate`
+returns the same information and errors as `InspectInstallation` from the
+same observation, plus a boolean. It is true only for a `Managed` layout with
+a modern record, with or without a retained tag. It is false for legacy,
+absent, inconsistent or recovery-required layouts and on inspection errors.
+
+`--dry-run` is a consumer option, not a library command. Inspection neither
+simulates installation nor authorizes mutation.
+Compatibility may be true without signed release evidence or on Linux.
+It does not establish authenticity, indicate platform support for `Install`,
+or guarantee that `Install` will succeed.
 
 | Status | Meaning |
 | --- | --- |

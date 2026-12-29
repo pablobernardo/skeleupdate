@@ -14,15 +14,16 @@ var errInstallationLayout = errors.New("skeleupdate: inconsistent installation l
 
 func init() { inspectInstallation = inspectLocalInstallation }
 
-func inspectLocalInstallation(cfg InspectConfig) (InstallationInfo, error) {
+func inspectLocalInstallation(cfg InspectConfig) (InstallationInfo, bool, error) {
 	status, record, err := classifyInstallation(cfg)
 	if err == errInstallationLayout {
-		return InstallationInfo{Status: Inconsistent}, nil
+		return InstallationInfo{Status: Inconsistent}, false, nil
 	}
 	if err != nil {
-		return InstallationInfo{}, err
+		return InstallationInfo{}, false, err
 	}
-	return InstallationInfo{Status: status, ActiveTag: record.Active, PreviousTag: record.Previous}, nil
+	info := InstallationInfo{Status: status, ActiveTag: record.Active, PreviousTag: record.Previous}
+	return info, status == Managed && record.usesBoundFormat(), nil
 }
 
 // classifyInstallation returns the record only for a coherent managed layout
@@ -96,7 +97,7 @@ func classifyInstallation(cfg InspectConfig) (InstallationStatus, installationRe
 	if state.Pending != "" {
 		// A schema 2 update records intent before publishing the version. An
 		// occupied but invalid version is not equivalent to an absent version.
-		if err := inspectVersion(versions, state.Pending, cfg.Executable, state.Schema == 2 && activeCurrent); err != nil {
+		if err := inspectVersion(versions, state.Pending, cfg.Executable, state.usesBoundFormat() && activeCurrent); err != nil {
 			return 0, empty, err
 		}
 	}

@@ -178,7 +178,7 @@ func (tx *lockedInstallation) validateLayout(policy preparedVersionPolicy) (_ in
 	if status != Managed && status != RecoveryRequired {
 		return record, 0, nil, errInstallationLayout
 	}
-	if record.Schema != 2 || record.Active != "" && record.Pending != "" &&
+	if !record.usesBoundFormat() || record.Active != "" && record.Pending != "" &&
 		semver.Compare(fullVersion(record.Pending), fullVersion(record.Active)) <= 0 {
 		return record, 0, nil, errInstallationLayout
 	}
