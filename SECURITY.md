@@ -7,7 +7,7 @@
 | Discovery (`Check`, v0.1.0) | Matches an uploaded asset by name in public GitHub metadata for upgrades. It does not fetch artifact bytes. |
 | Integrity (`Download`, v0.2.0) | Checks exact size and SHA-256 against `SHA256SUMS` from the same release. It returns a private temporary file, not an installed update. |
 | Authenticity (`DownloadAuthenticated`, v0.2.0) | Requires SHA-256 integrity and a valid Minisign signature by the pinned product key over the manifest and an exact authenticated release identity. |
-| Managed installation (`Install`, `Recover`, `Rollback`, unreleased) | Authenticates downloads for installation and reauthorizes retained versions offline for recovery or explicit rollback. Does not execute files or back up user data. |
+| Managed installation (`Install`, `Recover`, `Rollback`, v0.3.0) | Authenticates downloads for installation and reauthorizes retained versions offline for recovery or explicit rollback. Does not execute files or back up user data. |
 
 With `Download` alone, replacing both uploads allows a matching digest.
 A matching name or checksum does not authorize installation or execution.

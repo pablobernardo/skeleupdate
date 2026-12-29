@@ -7,25 +7,28 @@
 
 SkeleUpdate is a Go library that compares an installed version with the
 highest stable release of a public GitHub repository. For an upgrade, it
-checks that the exact asset you expect is listed as uploaded. Choose a download policy for v0.2.0:
+checks that the exact asset you expect is listed as uploaded. Choose a download policy:
 
 - `Download` requires SHA-256 integrity, not publisher authentication.
 - [DownloadAuthenticated](#authenticate-a-release) requires both SHA-256
   integrity and Minisign authentication. It never falls back to `Download`.
 
-Neither download operation installs or executes the file. The separate
-[managed installation API](#install-and-recover-a-managed-installation) is
-not in v0.2.0.
+Neither download operation installs or executes the file. For managed updates
+in v0.3.0, use [inspection](#inspect-a-managed-installation) on macOS or Linux.
+[Installation and offline recovery](#install-and-recover-a-managed-installation)
+and [explicit rollback](#explicit-rollback-to-the-retained-version) require
+macOS ARM64, cgo and a writable local APFS volume with ownership enabled.
+Your application controls configuration, trust, approval and data compatibility.
 
 [Documentation](docs/README.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## Install
 
 Use Go 1.27.5 or later. Check [GitHub Releases](https://github.com/pablobernardo/skeleupdate/releases)
-for availability. To select the version documented here:
+for availability. Once v0.3.0 is published, select it with:
 
 ```sh
-go get github.com/pablobernardo/skeleupdate@v0.2.0
+go get github.com/pablobernardo/skeleupdate@v0.3.0
 ```
 
 ## Check for an update
@@ -223,8 +226,12 @@ transport changes or new interfaces are needed.
 Use `Inspect` on macOS or Linux to check a known layout, or
 `InspectInstallation` to get its status and registered tags without reading
 private files. Both accept the same `InspectConfig`: set `Product` and
-`Executable`, and give `Home` and `Launcher` as clean absolute paths. These
-APIs are not in v0.2.0.
+`Executable`, and give `Home` and `Launcher` as clean absolute paths.
+
+A consumer can combine `Check` and `InspectInstallation` for a descriptive
+`--dry-run`: show the confirmed version, retained version and proposed tag.
+This is not a library command or an installation simulation. It does not
+authenticate the proposed archive, authorize the switch or guarantee success.
 
 | Status | Meaning |
 | --- | --- |
@@ -440,7 +447,7 @@ post-confirmation cleanup error, and rollback lifecycle, contention and
 refusal cases. It also builds and tests without cgo and requires PASS
 markers for unsupported preparation and installation.
 
-Crash tests kill the Go test subprocess at controlled boundaries on APFS,
+Crash tests use `SIGKILL` on the Go test subprocess at controlled boundaries on APFS,
 including within public Install before version publication and within public
 Rollback before confirmation. They check cross-process exclusion and run
 Recover twice without network access. They do not interrupt individual

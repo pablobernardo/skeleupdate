@@ -48,13 +48,16 @@ Equivalent temporary Go 1.27.5 darwin/arm64 consumers at `417c8ca`, CGO off,
 The last step added 15,990 compressed stripped bytes in this consumer.
 These are not measurements of a published application.
 
-## Not shipped
+## v0.3.0 scope
 
-UPDATE-003 adds managed installation, activation and offline recovery on
-macOS ARM64 with cgo. UPDATE-003D adds public version inspection and explicit
-offline rollback to the retained previous version on that same build. Rollback
-requires separate approval and is not part of crash recovery. These APIs are
-not in v0.2.0; there is no release target here.
+[Managed updates](../README.md#inspect-a-managed-installation) include read-only
+inspection on macOS and Linux. Installation, offline recovery and separately
+approved rollback target macOS ARM64 with cgo on supported APFS volumes.
+
+## Outside v0.3.0
+
+Managed updates in SkeleFoo, migration of existing installations, a curl
+installer and managed installation on Linux or Windows are not included.
 
 Windows support for both download operations is deferred to a separate increment. Validate
 private file access with SkeleLab before enabling it. `Check` is unaffected.
