@@ -8,6 +8,7 @@
 | Integrity (`Download`, v0.2.0) | Checks exact size and SHA-256 against `SHA256SUMS` from the same release. It returns a private temporary file, not an installed update. |
 | Authenticity (`DownloadAuthenticated`, v0.2.0) | Requires SHA-256 integrity and a valid Minisign signature by the pinned product key over the manifest and an exact authenticated release identity. |
 | Managed installation (`Install`, `Recover`, `Rollback`, v0.3.0) | Authenticates downloads for installation and reauthorizes retained versions offline for recovery or explicit rollback. Does not execute files or back up user data. |
+| Offline first installation (`EnrollLocal`, v0.5.0) | Authenticates local release materials against independent consumer policy. Refuses occupied destinations and retains signed evidence for offline recovery. Does not execute files. |
 
 With `Download` alone, replacing both uploads allows a matching digest.
 A matching name or checksum does not authorize installation or execution.
@@ -40,10 +41,12 @@ Keep the path in a trusted location until you are done with the file.
 
 ## Establish and maintain trust
 
-- Bootstrap the consumer through a trusted distribution channel. Pin a separate
-  Minisign Ed25519 public key for each product, verified independently of the
-  release host. A key downloaded alongside the artifact is not a trust anchor.
-  Keep signing secrets away from repositories, build agents and AI tools.
+- Bootstrap the consumer through a trusted distribution channel before running
+  its first binary. The library cannot authenticate the program already calling
+  it or a key embedded in an untrusted bootstrap. Pin a separate Minisign
+  Ed25519 public key for each product, verified independently of the release
+  host or local bundle. A key supplied alongside the artifact is not a trust
+  anchor. Keep signing secrets away from repositories, build agents and AI tools.
 - For planned rotation, ship a bridge consumer authenticated by the old key
   that pins the new key for subsequent releases. Keep the bridge available
   and provide independent instructions for clients that miss it. Each call
@@ -73,6 +76,13 @@ archives and compare the exact installed executable and notices with those
 archives. Neither fetches missing data. If evidence is contradictory or
 missing, keep it and the installation intact for diagnosis. Inspection is
 only structural.
+
+[EnrollLocal](README.md#enroll-from-local-release-materials) verifies the signed
+manifest and exact archive digest using that same policy, never a key supplied
+with the files. It checks for a vacant Home and Launcher under the installation
+lock, without adopting, updating or recovering existing layouts. It does not
+modify the source files or fall back to HTTP. Recover uses verified
+installation evidence, not the source directory.
 
 Install checks that an update is strictly newer than the confirmed local tag;
 it does not decide which release to trust next or establish freshness,

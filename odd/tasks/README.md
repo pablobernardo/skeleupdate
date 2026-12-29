@@ -18,6 +18,8 @@
 | [UPDATE-REL-002](update-rel-002.md) | v0.3.0 documentation and validation | Candidate |
 | [UPDATE-004](update-004.md) | Read-only administrative update compatibility | Integrated in [#20](https://github.com/pablobernardo/skeleupdate/pull/20) |
 | [UPDATE-REL-003](update-rel-003.md) | v0.4.0 documentation and validation | Candidate |
+| [UPDATE-005](update-005.md) | Authenticated local enrollment | Integrated in [#22](https://github.com/pablobernardo/skeleupdate/pull/22) |
+| [UPDATE-REL-004](update-rel-004.md) | v0.5.0 release preparation | Candidate |
 
 [PR #1](https://github.com/pablobernardo/skeleupdate/pull/1) integrated the package layout before the
 [v0.1.0 release](../../CHANGELOG.md). External module consumption passed.
