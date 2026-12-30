@@ -16,6 +16,7 @@ import (
 
 	"github.com/pablobernardo/skeleupdate/internal/archive"
 	"github.com/pablobernardo/skeleupdate/internal/authenticity"
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 	"golang.org/x/sys/unix"
@@ -235,7 +236,7 @@ func reauthorizePreparedVersion(ctx context.Context, parent *os.File, policy pre
 			return fmt.Errorf("verify prepared %q: %w", file.Name, ErrChecksumMismatch)
 		}
 		if file.Name == policy.executable {
-			if err := validatePreparedMachO(ctx, bytes.NewReader(got), int64(len(got))); err != nil {
+			if err := installation.ValidatePreparedMachO(ctx, bytes.NewReader(got), int64(len(got))); err != nil {
 				return fmt.Errorf("validate prepared executable: %w", err)
 			}
 		}

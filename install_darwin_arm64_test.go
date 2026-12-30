@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"aead.dev/minisign"
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 func TestPublicRollbackLifecycle(t *testing.T) {
@@ -177,7 +178,7 @@ func TestInstallRefusesSignedUnusableRelease(t *testing.T) {
 		requests int32
 	}{
 		{"wrong asset with same digest", ErrChecksumNotFound, 3},
-		{"incompatible Mach-O", errPreparedExecutable, 4},
+		{"incompatible Mach-O", installation.ErrPreparedExecutable, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, requests := installFixture(t, tc.name, tag)

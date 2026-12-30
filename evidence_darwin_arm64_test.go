@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"aead.dev/minisign"
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 func evidenceFixture(t *testing.T, executable []byte) (preparedVersionPolicy, map[string][]byte) {
@@ -171,7 +172,7 @@ func TestReauthorizePreparedVersion(t *testing.T) {
 		{name: "wrong policy artifact", change: func(_ *testing.T, _ string, p *preparedVersionPolicy) {
 			p.release.AssetName = "other_darwin_arm64.tar.gz"
 		}, want: ErrInvalidConfig},
-		{name: "signed but incompatible Mach-O", badMachO: true, want: errPreparedExecutable},
+		{name: "signed but incompatible Mach-O", badMachO: true, want: installation.ErrPreparedExecutable},
 		{name: "wrong payload mode", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
 			mustWorkspace(t, os.Chmod(filepath.Join(dir, "demo"), 0755))
 		}, want: os.ErrPermission},

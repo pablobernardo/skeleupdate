@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"aead.dev/minisign"
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 func TestPrepareInstallationVersion(t *testing.T) {
@@ -65,16 +66,16 @@ func TestPrepareInstallationVersion(t *testing.T) {
 		}, want: ErrDownloadTooLarge, requests: "MSC"},
 		{name: "stricter caller limit", editRelease: func(c *AuthenticatedDownloadConfig) { c.MaxBytes = 1 }, want: ErrDownloadTooLarge, requests: "MSC"},
 		{name: "canceled during archive download", want: context.Canceled, requests: "MSCA"},
-		{name: "fat Mach-O", editExecutable: editPreparedTestWord(0, 0xbebafeca), want: errPreparedExecutable, requests: "MSCA"},
-		{name: "x86-64 Mach-O", editExecutable: editPreparedTestWord(4, 0x01000007), want: errPreparedExecutable, requests: "MSCA"},
-		{name: "arm64e Mach-O", editExecutable: editPreparedTestWord(8, 2), want: errPreparedExecutable, requests: "MSCA"},
-		{name: "Mach-O dylib", editExecutable: editPreparedTestWord(12, 6), want: errPreparedExecutable, requests: "MSCA"},
-		{name: "iOS ARM64", editExecutable: editPreparedTestWord(40, 2), want: errPreparedExecutable, requests: "MSCA"},
-		{name: "missing macOS build command", editExecutable: editPreparedTestWord(32, 0x1b), want: errPreparedExecutable, requests: "MSCA"},
-		{name: "truncated Mach-O", editExecutable: func(p []byte) []byte { return p[:40] }, want: errPreparedExecutable, requests: "MSCA"},
-		{name: "oversized command count", editExecutable: editPreparedTestWord(16, 0xffffffff), want: errPreparedExecutable, requests: "MSCA"},
-		{name: "oversized command", editExecutable: editPreparedTestWord(36, 0xfffffff8), want: errPreparedExecutable, requests: "MSCA"},
-		{name: "oversized build tool count", editExecutable: editPreparedTestWord(52, 0xffffffff), want: errPreparedExecutable, requests: "MSCA"},
+		{name: "fat Mach-O", editExecutable: editPreparedTestWord(0, 0xbebafeca), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "x86-64 Mach-O", editExecutable: editPreparedTestWord(4, 0x01000007), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "arm64e Mach-O", editExecutable: editPreparedTestWord(8, 2), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "Mach-O dylib", editExecutable: editPreparedTestWord(12, 6), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "iOS ARM64", editExecutable: editPreparedTestWord(40, 2), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "missing macOS build command", editExecutable: editPreparedTestWord(32, 0x1b), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "truncated Mach-O", editExecutable: func(p []byte) []byte { return p[:40] }, want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "oversized command count", editExecutable: editPreparedTestWord(16, 0xffffffff), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "oversized command", editExecutable: editPreparedTestWord(36, 0xfffffff8), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "oversized build tool count", editExecutable: editPreparedTestWord(52, 0xffffffff), want: installation.ErrPreparedExecutable, requests: "MSCA"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, current := workspaceFixture(t)
