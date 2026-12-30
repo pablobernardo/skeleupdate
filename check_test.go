@@ -81,8 +81,58 @@ func TestCheck(t *testing.T) {
 		fmt.Fprint(w, `[{"id":1,"tag_name":"v2.0.0","draft":false,"prerelease":false,"assets":[{"name":"demo_v2.0.0","state":"uploaded"}]}]`)
 	}))
 	defer srv.Close()
-	got, err := check(t.Context(), cfg, srv.URL)
-	if err != nil || got.Status != UpdateAvailable || got.AssetName != "demo_v2.0.0" {
-		t.Fatalf("check: %+v %v", got, err)
+	for _, want := range []Result{
+		{CurrentVersion: "1.0.0", LatestVersion: "v2.0.0", Status: UpdateAvailable, AssetName: "demo_v2.0.0"},
+		{CurrentVersion: "2.0.0+build", LatestVersion: "v2.0.0", Status: UpToDate},
+		{CurrentVersion: "v3.0.0", LatestVersion: "v2.0.0", Status: Ahead},
+	} {
+		cfg.CurrentVersion = want.CurrentVersion
+		got, err := check(t.Context(), cfg, srv.URL)
+		if err != nil || got != want {
+			t.Errorf("Check(%q) = %+v, %v; want %+v", cfg.CurrentVersion, got, err, want)
+		}
+	}
+}
+
+func TestDiscoveryErrorsAfterAssetName(t *testing.T) {
+	const list = "/repos/example/demo/releases"
+	for _, tc := range []struct {
+		name string
+		find bool
+		want string
+	}{
+		{"check wraps the replacement asset error", false, `replacement asset error: "demo" in "2.0.0"`},
+		{"find joins the replacement discovery and rate limit errors", true, "replacement discovery error\nreplacement rate limit (HTTP 429)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			missing, incomplete, limited := ErrAssetNotFound, ErrIncompleteDiscovery, ErrRateLimited
+			t.Cleanup(func() { ErrAssetNotFound, ErrIncompleteDiscovery, ErrRateLimited = missing, incomplete, limited })
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == list {
+					fmt.Fprint(w, `[{"id":2,"tag_name":"2.0.0","draft":false,"prerelease":false,"assets":[]}]`)
+					return
+				}
+				w.WriteHeader(http.StatusTooManyRequests)
+			}))
+			defer server.Close()
+			cfg := Config{Owner: "example", Repository: "demo", CurrentVersion: "1.0.0", AssetName: func(string) string {
+				ErrAssetNotFound = errors.New("replacement asset error")
+				ErrIncompleteDiscovery = errors.New("replacement discovery error")
+				ErrRateLimited = errors.New("replacement rate limit")
+				return "demo"
+			}}
+			if tc.find {
+				tag, err := findUpdate(t.Context(), cfg, server.URL)
+				if tag != "" || !errors.Is(err, ErrIncompleteDiscovery) || !errors.Is(err, ErrRateLimited) ||
+					errors.Is(err, incomplete) || errors.Is(err, limited) || err.Error() != tc.want {
+					t.Fatalf("FindUpdate = %q, %v; want empty tag and %q", tag, err, tc.want)
+				}
+			} else {
+				got, err := check(t.Context(), cfg, server.URL)
+				if got != (Result{}) || !errors.Is(err, ErrAssetNotFound) || errors.Is(err, missing) || err.Error() != tc.want {
+					t.Fatalf("Check = %+v, %v; want zero result and %q", got, err, tc.want)
+				}
+			}
+		})
 	}
 }

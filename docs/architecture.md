@@ -9,16 +9,17 @@ presentation, the decision to download and any use of the returned file.
 ## Package boundary
 
 Consumers import only `github.com/pablobernardo/skeleupdate`.
-The root package depends on [internal/github](../internal/github/releases.go),
-never the reverse. The adapter owns the GitHub wire format and HTTP requests.
-The root uses its decoded release data directly, keeping JSON out of selection
-without a second release model or a provider interface.
+The root owns the public discovery types, operations and error bindings.
+[internal/discovery](../internal/discovery/discovery.go) validates inputs,
+orchestrates lookups and selects versions using decoded releases from
+[internal/github](../internal/github/releases.go). The GitHub adapter owns
+the wire format and HTTP requests. Neither internal package imports the
+root, and discovery does not copy the public configuration or release model.
 
-The root and the GitHub adapter share full SemVer and segment validation from
-[internal/release](../internal/release/rules.go). That package also owns the
-distribution basename rule, checksum parser and 64 KiB manifest limit.
-The root keeps release selection policy and maps checksum parse failures to
-public errors.
+The root and these internal packages share full SemVer and segment validation
+from [internal/release](../internal/release/rules.go). That package also
+owns the distribution basename rule, checksum parser and 64 KiB manifest
+limit. The root maps checksum parse failures to public errors.
 
 [internal/archive](../internal/archive/archive.go) validates payload names
 using those same segment rules and parses bounded gzip/USTAR snapshots without
@@ -28,15 +29,16 @@ owns filesystem safety checks, Mach-O validation, staging and evidence I/O.
 
 ## From Check to Result
 
-1. [Check](../check.go) checks the context, validates repository path segments,
-   requires an asset selector and rejects invalid installed versions before I/O.
+1. [Check](../check.go) delegates to discovery, which checks the context,
+   validates repository path segments, requires an asset selector and rejects
+   invalid installed versions before I/O.
 2. The adapter builds requests against the public GitHub API. It uses pagination
    headers as signals, never as request destinations. A full page without a
    terminal indication triggers another request within the [limits](../README.md#selection-and-limits).
 3. The adapter rejects oversized pages, malformed JSON and missing required
    release or asset fields. It maps HTTP 429 and rate-limited 403 responses to
    the public rate-limit error without exposing the diagnostic body.
-4. [Selection](../selection.go) compares eligible versions using
+4. [Selection](../internal/discovery/selection.go) compares eligible versions using
    `golang.org/x/mod/semver`. It keeps the original tag for asset naming:
    normalizing a tag for comparison must not change the expected filename.
 5. The caller receives a [typed result or an error](../README.md#interpret-the-result),
@@ -44,9 +46,9 @@ owns filesystem safety checks, Mach-O validation, staging and evidence I/O.
 
 ## From FindUpdate to an exact candidate
 
-[FindUpdate](../find_update.go) shares validation and stable SemVer ranking
-with Check. It examines strictly newer candidates in descending order. The
-adapter lists assets by release ID, not by following remote URLs. It checks
+[FindUpdate](../check.go) uses the same discovery validation and stable
+SemVer ranking as Check. It examines strictly newer candidates in descending
+order. The adapter lists assets by release ID, not by following remote URLs. It checks
 all pages for a unique uploaded name. A full page without terminal links
 requires another request. Inconsistent links, overlapping pages and exhausted
 budgets are not evidence of absence. GitHub does not provide a snapshot:
