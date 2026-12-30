@@ -3,10 +3,7 @@
 package skeleupdate
 
 import (
-	"crypto/sha256"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -340,33 +337,7 @@ func installReleaseFixture(t *testing.T, defect string, tags ...string) (Install
 	}
 	bodies := make(map[string][]byte)
 	for i, tag := range tags {
-		asset := cfg.AssetName(tag, "darwin_arm64")
-		executable := testfixture.SyntheticPreparedExecutable()
-		if defect == "incompatible Mach-O" {
-			executable = testfixture.EditMachOWord(4, 0x01000007)(executable) // CPU_TYPE_X86_64
-		}
-		entries := testfixture.SkeleFooEntries()[:2]
-		entries[0].Header.Name, entries[0].Body = cfg.Executable, string(executable)+tag
-		if defect == "oversized decompressed archive" {
-			entries[0].Body += strings.Repeat("a", 32<<20)
-		}
-		entries[1].Header.Name, entries[1].Body = "LICENSE", "synthetic notice for "+tag
-		archive := testfixture.PreparedGzip(t, testfixture.PreparedTar(t, entries))
-		signedName := asset
-		if defect == "wrong asset with same digest" {
-			signedName = "other_" + asset
-		}
-		manifest := fmt.Sprintf("%x  %s", sha256.Sum256(archive), signedName)
-		reader := minisign.NewReader(strings.NewReader(manifest))
-		_, err := io.Copy(io.Discard, reader)
-		mustWorkspace(t, err)
-		signature := reader.SignWithComments(private, "skeleupdate-v1 github.com/example/tools demo "+tag, "synthetic fixture")
-		base := 3*i + 1
-		bodies["tags/"+tag] = fmt.Appendf(nil, `{"id":%d,"tag_name":%q,"draft":false,"prerelease":false,"assets":[{"id":%d,"state":"uploaded","name":%q,"size":%d},{"id":%d,"state":"uploaded","name":"SHA256SUMS","size":%d},{"id":%d,"state":"uploaded","name":"SHA256SUMS.minisig","size":%d}]}`,
-			i+1, tag, base, asset, len(archive), base+1, len(manifest), base+2, len(signature))
-		for j, body := range [][]byte{archive, []byte(manifest), signature} {
-			bodies[fmt.Sprintf("assets/%d", base+j)] = body
-		}
+		testfixture.AddSignedRelease(t, bodies, private, i, tag, cfg.AssetName(tag, "darwin_arm64"), cfg.Executable, defect)
 	}
 	return cfg, bodies
 }
@@ -387,7 +358,7 @@ func serveInstallReleases(t *testing.T, bodies map[string][]byte) *atomic.Int32 
 	}))
 	t.Cleanup(srv.Close)
 	original := http.DefaultTransport
-	http.DefaultTransport = cloneLoopbackTransport(t, srv)
+	http.DefaultTransport = testfixture.CloneLoopbackTransport(t, srv)
 	t.Cleanup(func() { http.DefaultTransport = original })
 	return &requests
 }

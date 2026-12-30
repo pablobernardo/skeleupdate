@@ -4,10 +4,8 @@ package skeleupdate
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -34,17 +32,8 @@ func publicationFixture(t *testing.T) (InspectConfig, func(string) (installation
 			Product: "demo", Executable: "demo", AssetName: name, Notices: []string{"LICENSE"},
 			Owner: "example", Repository: "tools", ReleaseProduct: "demo", PublicKey: public.String(),
 		}.ForInstallationTag(tag)
-		entries := testfixture.SkeleFooEntries()[:2]
-		entries[0].Header.Name, entries[0].Body = "demo", string(testfixture.SyntheticPreparedExecutable())+tag
-		entries[1].Header.Name, entries[1].Body = "LICENSE", "synthetic notice for "+tag
-		archive := testfixture.PreparedGzip(t, testfixture.PreparedTar(t, entries))
-		manifest := fmt.Sprintf("%x  %s", sha256.Sum256(archive), policy.ArtifactName)
-		reader := minisign.NewReader(strings.NewReader(manifest))
-		_, err := io.Copy(io.Discard, reader)
-		mustWorkspace(t, err)
-		signature := reader.SignWithComments(private, "skeleupdate-v1 github.com/example/tools demo "+tag, "synthetic fixture")
-		metadata := fmt.Appendf(nil, `{"id":1,"tag_name":%q,"draft":false,"prerelease":false,"assets":[{"id":1,"state":"uploaded","name":%q,"size":%d},{"id":2,"state":"uploaded","name":"SHA256SUMS","size":%d},{"id":3,"state":"uploaded","name":"SHA256SUMS.minisig","size":%d}]}`, tag, policy.ArtifactName, len(archive), len(manifest), len(signature))
-		responses := map[string][]byte{"tags/" + tag: metadata, "assets/1": archive, "assets/2": []byte(manifest), "assets/3": signature}
+		responses := make(map[string][]byte)
+		testfixture.AddSignedRelease(t, responses, private, 0, tag, policy.ArtifactName, "demo", "")
 		transport := testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 			const base = "https://api.github.com/repos/example/tools/releases/"
 			endpoint, ok := strings.CutPrefix(req.URL.String(), base)

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -424,7 +423,7 @@ func TestDownloadDoesNotReplayManifestRequest(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	transport := cloneLoopbackTransport(t, srv)
+	transport := testfixture.CloneLoopbackTransport(t, srv)
 	dir := t.TempDir()
 	cfg := DownloadConfig{Owner: "example", Repository: "project", Tag: downloadTag, AssetName: archiveName}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -447,7 +446,7 @@ func TestDownloadUsesHTTP1WithHTTP2EnabledTransport(t *testing.T) {
 	srv.StartTLS()
 	defer srv.Close()
 
-	transport := cloneLoopbackTransport(t, srv)
+	transport := testfixture.CloneLoopbackTransport(t, srv)
 	transport.Protocols = new(http.Protocols)
 	transport.Protocols.SetHTTP1(true)
 	transport.Protocols.SetHTTP2(true)
@@ -465,22 +464,6 @@ func TestDownloadUsesHTTP1WithHTTP2EnabledTransport(t *testing.T) {
 	if transport.DisableKeepAlives || !transport.Protocols.HTTP2() || len(protos) != 2 || protos[0] != "h2" || protos[1] != "http/1.1" {
 		t.Fatal("Download changed the input transport")
 	}
-}
-
-func cloneLoopbackTransport(t *testing.T, srv *httptest.Server) *http.Transport {
-	t.Helper()
-	transport := srv.Client().Transport.(*http.Transport).Clone()
-	t.Cleanup(transport.CloseIdleConnections)
-	// Keep the server certificate trusted and dial only the loopback listener.
-	addr := srv.Listener.Addr().(*net.TCPAddr)
-	transport.TLSClientConfig.ServerName = addr.IP.String()
-	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		if address != "api.github.com:443" {
-			return nil, fmt.Errorf("unexpected dial: %s", address)
-		}
-		return (&net.Dialer{}).DialContext(ctx, network, addr.String())
-	}
-	return transport
 }
 
 func TestCheckPreservesOriginalTag(t *testing.T) {
