@@ -25,6 +25,7 @@
 | [UPDATE-REL-005](update-rel-005.md) | v0.6.0 release preparation | Published in v0.6.0 |
 | [UPDATE-ARCH-002](https://github.com/pablobernardo/skeleupdate/issues/24) | Internal package and transaction boundaries | Integrated |
 | [UPDATE-REL-006](update-rel-006.md) | v0.6.1 patch preparation | Candidate |
+| [UPDATE-REL-007](update-rel-007.md) | v0.7.0 release preparation | Candidate |
 
 [PR #1](https://github.com/pablobernardo/skeleupdate/pull/1) integrated the package layout before the
 [v0.1.0 release](../../CHANGELOG.md). External module consumption passed.

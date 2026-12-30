@@ -26,11 +26,22 @@ Your application controls configuration, trust, approval and data compatibility.
 ## Install
 
 Use Go 1.27.5 or later. Check [GitHub Releases](https://github.com/pablobernardo/skeleupdate/releases)
-for published versions. To pin v0.6.1:
+for published versions. To pin v0.7.0, choose the package you need:
+
+**Discovery, download and managed installation:** [root Go reference](https://pkg.go.dev/github.com/pablobernardo/skeleupdate) · [standalone example](#check-for-an-update)
 
 ```sh
-go get github.com/pablobernardo/skeleupdate@v0.6.1
+go get github.com/pablobernardo/skeleupdate@v0.7.0
 ```
+
+**Offline manifest validation and authentication:** [release Go reference](https://pkg.go.dev/github.com/pablobernardo/skeleupdate/release) · [standalone example](#validate-release-materials-offline)
+
+```sh
+go get github.com/pablobernardo/skeleupdate/release@v0.7.0
+```
+
+Both commands pin the same module. The root package is also available in
+v0.6.1, but that version does not contain `release`.
 
 ## Choose an operation
 
@@ -275,16 +286,37 @@ transport changes or new interfaces are needed.
 
 ## Validate release materials offline
 
-Import `github.com/pablobernardo/skeleupdate/release` from the same Go module.
-This package is new since v0.6.1 and is not included in that release.
-The package works on supplied inputs only: no network, files, subprocesses,
-global configuration or private keys. The root APIs retain their v0.6.0 and
-v0.6.1 behavior; the stricter rules below apply to the offline package.
+The `release` package is new in v0.7.0. It works on supplied inputs only:
+no network, files, subprocesses, global configuration or private keys.
+This standalone example parses a synthetic manifest without authenticating it:
+
+```go
+package main
+
+import (
+    "crypto/sha256"
+    "fmt"
+
+    "github.com/pablobernardo/skeleupdate/release"
+)
+
+func main() {
+    digest := sha256.Sum256([]byte("synthetic archive"))
+    manifest := fmt.Appendf(nil, "%x  archive.tar.gz\n", digest)
+    artifacts, err := release.ParseManifest(manifest)
+    if err != nil {
+        panic(err)
+    }
+    fmt.Println(artifacts[0].Name) // archive.tar.gz
+}
+```
+
+Use the operation that matches what you need to verify:
 
 | Operation | Use it to |
 | --- | --- |
 | `ParseManifest` | Validate the entire `SHA256SUMS` and obtain `Artifact` values (exact `Name` and decoded `SHA256`). Parsing does not establish trust. |
-| `TrustedComment` | Format the exact comment `skeleupdate-v1 github.com/OWNER/REPOSITORY PRODUCT TAG` for signing. Formatting does not sign anything. |
+| `TrustedComment` | Format the exact comment `skeleupdate-v1 github.com/OWNER/REPOSITORY PRODUCT TAG`. Sign with an [external tool such as Minisign](#authenticate-a-release), not SkeleUpdate. |
 | `VerifyManifest` | Authenticate the original `SHA256SUMS` bytes against a detached `SHA256SUMS.minisig`, an independently pinned public key, and the expected `Identity`, then parse the manifest. Missing or invalid authentication is an error, never a fallback to parsing. |
 
 - **Bound the reads.** `MaxManifestBytes` is 64 KiB including terminators;
@@ -305,10 +337,17 @@ v0.6.1 behavior; the stricter rules below apply to the offline package.
   comment must match exactly.
 
 `VerifyManifest` authenticates the list, not the local artifact bytes. Select
-an exact basename and hash the bytes you will use against its listed digest.
-A matching hash alone does not authenticate a publisher; even a valid
-signature does not establish freshness or authorize installation.
-See the [offline examples](release/example_test.go).
+an exact basename, compute SHA-256 over the bytes you will use, and compare
+it with the listed digest. A matching hash alone does not authenticate a
+publisher; even a valid signature does not establish freshness or authorize
+installation.
+
+Root acquisition keeps its historical contract: it checks the requested
+artifact against its manifest entry, retains its public errors and accepts full
+stable tags without a `v` prefix. The strict offline contract requires a
+nonempty manifest, reserves both metadata basenames, and requires a lowercase
+`v` for the release identity. See the [offline examples](release/example_test.go)
+and the [contract comparison](docs/architecture.md#offline-distribution-contract).
 
 ## Inspect a managed installation
 

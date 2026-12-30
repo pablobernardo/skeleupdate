@@ -141,15 +141,21 @@ All calls leave GitHub metadata untrusted. See the [security boundary](../SECURI
 ## Offline distribution contract
 
 The public [`release` package](../README.md#validate-release-materials-offline)
-uses the shared internal checksum parser in strict distribution mode; the
-root paths keep their historical parsing and error mapping. `TrustedComment`
-validates an exact release identity and uses the same `skeleupdate-v1` format
-as the internal verifier. `VerifyManifest` bounds the supplied inputs, checks
-the expected identity, and uses that verifier on the original manifest bytes
-before interpreting records. Neither public package imports the other.
+and the root package share internal parsing and verification code. Neither
+public package imports the other.
 
-The caller owns I/O, key pinning, local artifact hashing and filesystem
-policy. The package does not sign, download, install or execute anything.
+| Rule | Historical root acquisition | Strict offline distribution |
+| --- | --- | --- |
+| Manifest | Validates all records and returns the digest for the requested basename. An empty manifest has no matching record. | Requires at least one record and returns all entries in order or none on error. |
+| Names | The parser does not reserve the metadata basenames; acquisition has separate asset-selection rules. | Rejects any record named `SHA256SUMS` or `SHA256SUMS.minisig`. |
+| Tag | Accepts a full stable SemVer with or without a lowercase `v`, preserving the original spelling. | Requires a full stable SemVer with a lowercase `v` for `Identity`. |
+
+`ParseManifest` validates structure only. `VerifyManifest` bounds the supplied
+inputs and verifies the original bytes and exact signed `skeleupdate-v1` identity
+before parsing. The caller owns I/O, independently pinned trust, local artifact
+hashing and filesystem policy. `TrustedComment` only formats the comment; an
+external tool performs signing. The offline package does not download,
+install or execute anything.
 
 ## Private preparation (internal only)
 
