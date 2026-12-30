@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## v0.7.0
 
 - The new [`release` package](README.md#validate-release-materials-offline)
-  parses and authenticates release manifests offline and formats the exact
-  `skeleupdate-v1` trusted comment. It does not change the root APIs or their
-  historical manifest and tag handling.
+  parses strict `SHA256SUMS` manifests, formats the `skeleupdate-v1` trusted
+  comment, and verifies the original manifest bytes and exact release identity
+  offline with Minisign and a pinned public key. It neither signs manifests
+  nor checks local files.
+- The root APIs and their historical manifest and tag handling are unchanged.
+  No new dependencies.
 
 ## v0.6.1
 
