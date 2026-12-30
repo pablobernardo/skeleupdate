@@ -65,20 +65,29 @@ func WithPublication(ctx context.Context, cfg Layout, policy PreparedPolicy, exp
 // Enroll publishes only to an absent installation and activates it under the
 // same exclusion. Its caller supplies the authenticated local acquisition.
 func (t Transaction) Enroll(ctx context.Context, policy PreparedPolicy, acquire AcquireRelease) error {
-	if err := t.publishEnrollment(ctx, policy, acquire, true); err != nil {
+	tx, err := t.enter()
+	if err != nil {
 		return err
 	}
-	return t.Activate(ctx, policy, false)
+	defer tx.mu.Unlock()
+	if err := tx.publishEnrollment(ctx, policy, acquire, true); err != nil {
+		return err
+	}
+	return tx.activate(ctx, policy, false)
 }
 
-// publishEnrollment keeps all preparation private until the complete pending
-// Home is ready for exclusive publication. The same lock follows that inode.
 func (t Transaction) publishEnrollment(ctx context.Context, policy PreparedPolicy, acquire AcquireRelease, local bool) error {
 	tx, err := t.enter()
 	if err != nil {
 		return err
 	}
 	defer tx.mu.Unlock()
+	return tx.publishEnrollment(ctx, policy, acquire, local)
+}
+
+// publishEnrollment keeps all preparation private until the complete pending
+// Home is ready for exclusive publication. The same lock follows that inode.
+func (tx *transactionState) publishEnrollment(ctx context.Context, policy PreparedPolicy, acquire AcquireRelease, local bool) error {
 	if local {
 		if tx.home != nil {
 			return fmt.Errorf("skeleupdate: local enrollment requires an absent home: %w", os.ErrExist)

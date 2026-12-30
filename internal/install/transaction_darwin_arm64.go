@@ -151,25 +151,34 @@ func (t Transaction) enter() (*transactionState, error) {
 // Validate binds subsequent operations to the physically checked and
 // reauthorized record. Only recovery can validate an existing rollback intent.
 func (t Transaction) Validate(ctx context.Context, policy PreparedPolicy, recovering bool) (Record, LayoutStatus, error) {
-	return t.validate(ctx, policy, recovering, "", "", nil)
-}
-
-// ValidateRollback refuses a mismatched pair before authenticating either side.
-func (t Transaction) ValidateRollback(ctx context.Context, policy PreparedPolicy, from, to string, unavailable error) (Record, error) {
-	// A missing error binding must never turn a pair mismatch into success.
-	if unavailable == nil {
-		unavailable = ErrLayout
-	}
-	record, _, err := t.validate(ctx, policy, false, from, to, &unavailable)
-	return record, err
-}
-
-func (t Transaction) validate(ctx context.Context, policy PreparedPolicy, recovering bool, from, to string, unavailable *error) (Record, LayoutStatus, error) {
 	tx, err := t.enter()
 	if err != nil {
 		return Record{}, 0, err
 	}
 	defer tx.mu.Unlock()
+	return tx.validate(ctx, policy, recovering, "", "", nil)
+}
+
+// ValidateRollback refuses a mismatched pair before authenticating either side.
+func (t Transaction) ValidateRollback(ctx context.Context, policy PreparedPolicy, from, to string, unavailable error) (Record, error) {
+	tx, err := t.enter()
+	if err != nil {
+		return Record{}, err
+	}
+	defer tx.mu.Unlock()
+	return tx.validateRollback(ctx, policy, from, to, unavailable)
+}
+
+func (tx *transactionState) validateRollback(ctx context.Context, policy PreparedPolicy, from, to string, unavailable error) (Record, error) {
+	// A missing error binding must never turn a pair mismatch into success.
+	if unavailable == nil {
+		unavailable = ErrLayout
+	}
+	record, _, err := tx.validate(ctx, policy, false, from, to, &unavailable)
+	return record, err
+}
+
+func (tx *transactionState) validate(ctx context.Context, policy PreparedPolicy, recovering bool, from, to string, unavailable *error) (Record, LayoutStatus, error) {
 	if tx.versions != nil || tx.scratch != nil && !tx.scratch.published {
 		return Record{}, 0, ErrLayout
 	}

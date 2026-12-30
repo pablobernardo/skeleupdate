@@ -12,9 +12,18 @@ import (
 )
 
 // Activate shares the offline transition between publication and recovery.
-// The parent and Home locks remain held through validation and confirmation.
+// It excludes other transaction operations through validation and confirmation.
 func (t Transaction) Activate(ctx context.Context, policy PreparedPolicy, recovering bool) error {
-	record, status, err := t.Validate(ctx, policy, recovering)
+	tx, err := t.enter()
+	if err != nil {
+		return err
+	}
+	defer tx.mu.Unlock()
+	return tx.activate(ctx, policy, recovering)
+}
+
+func (tx *transactionState) activate(ctx context.Context, policy PreparedPolicy, recovering bool) error {
+	record, status, err := tx.validate(ctx, policy, recovering, "", "", nil)
 	if err != nil {
 		return err
 	}
@@ -26,15 +35,15 @@ func (t Transaction) Activate(ctx context.Context, policy PreparedPolicy, recove
 		return ErrLayout
 	}
 	if record.RollbackPending() {
-		return t.recoverRollback(record)
+		return tx.recoverRollback(record)
 	}
 	if record.Active() == "" {
-		if err := t.ActivateInitialLauncher(recovering); err != nil {
+		if err := tx.activateInitialLauncher(recovering); err != nil {
 			return err
 		}
-		return t.ConfirmIntent(record)
+		return tx.confirmIntent(record)
 	}
-	present, err := t.SwitchCurrent(record)
+	present, err := tx.switchCurrent(record)
 	if err != nil {
 		return err
 	}
@@ -43,26 +52,32 @@ func (t Transaction) Activate(ctx context.Context, policy PreparedPolicy, recove
 			return ErrLayout
 		}
 		// Cancel only the intent, never adopt or delete staging.
-		return t.cancelIntent(record)
+		return tx.cancelIntent(record)
 	}
-	return t.confirmActivation(record)
+	return tx.confirmActivation(record)
 }
 
 // Rollback exchanges the verified, explicitly approved pair. A failure
 // after intent leaves it for Recover, which will not retry the switch.
+// The observer runs while other transaction operations are excluded.
 func (t Transaction) Rollback(ctx context.Context, policy PreparedPolicy, from, to string, unavailable error, observe func(bool)) error {
-	record, err := t.ValidateRollback(ctx, policy, from, to, unavailable)
+	tx, err := t.enter()
 	if err != nil {
 		return err
 	}
-	record, err = t.BeginRollback(record)
+	defer tx.mu.Unlock()
+	record, err := tx.validateRollback(ctx, policy, from, to, unavailable)
+	if err != nil {
+		return err
+	}
+	record, err = tx.beginRollback(record)
 	if err != nil {
 		return err
 	}
 	if observe != nil {
 		observe(false)
 	}
-	if present, err := t.SwitchCurrent(record); err != nil {
+	if present, err := tx.switchCurrent(record); err != nil {
 		return err
 	} else if !present {
 		return ErrLayout
@@ -70,7 +85,7 @@ func (t Transaction) Rollback(ctx context.Context, policy PreparedPolicy, from, 
 	if observe != nil {
 		observe(true)
 	}
-	return t.ConfirmIntent(record)
+	return tx.confirmIntent(record)
 }
 
 // ActivateInitialLauncher creates or reconciles the configured launcher.
@@ -80,6 +95,10 @@ func (t Transaction) ActivateInitialLauncher(recovering bool) error {
 		return err
 	}
 	defer tx.mu.Unlock()
+	return tx.activateInitialLauncher(recovering)
+}
+
+func (tx *transactionState) activateInitialLauncher(recovering bool) error {
 	if tx.phase != initialIntent || recovering != tx.recovering {
 		return ErrLayout
 	}
@@ -92,7 +111,7 @@ func (t Transaction) ActivateInitialLauncher(recovering bool) error {
 	parent := int(tx.launcherParent.Fd())
 	name := filepath.Base(tx.cfg.Launcher)
 	target := filepath.Join(tx.cfg.Home, "current", tx.cfg.Executable)
-	err = unix.Symlinkat(target, parent, name)
+	err := unix.Symlinkat(target, parent, name)
 	if recovering && errors.Is(err, os.ErrExist) {
 		buf := make([]byte, len(target)+1)
 		n, readErr := unix.Readlinkat(parent, name, buf)
@@ -116,23 +135,18 @@ func (t Transaction) ActivateInitialLauncher(recovering bool) error {
 }
 
 // recoverRollback reconciles only the visible side of a verified intent.
-func (t Transaction) recoverRollback(record Record) error {
-	confirm, err := t.rollbackCurrent(record)
+func (tx *transactionState) recoverRollback(record Record) error {
+	confirm, err := tx.rollbackCurrent(record)
 	if err != nil {
 		return err
 	}
 	if confirm {
-		return t.ConfirmIntent(record)
+		return tx.confirmIntent(record)
 	}
-	return t.cancelIntent(record)
+	return tx.cancelIntent(record)
 }
 
-func (t Transaction) rollbackCurrent(record Record) (confirm bool, err error) {
-	tx, err := t.enter()
-	if err != nil {
-		return false, err
-	}
-	defer tx.mu.Unlock()
+func (tx *transactionState) rollbackCurrent(record Record) (confirm bool, err error) {
 	if tx.record != record || tx.phase != rollbackRecovery {
 		return false, ErrLayout
 	}
@@ -159,6 +173,10 @@ func (t Transaction) BeginRollback(record Record) (Record, error) {
 		return Record{}, err
 	}
 	defer tx.mu.Unlock()
+	return tx.beginRollback(record)
+}
+
+func (tx *transactionState) beginRollback(record Record) (Record, error) {
 	if tx.record != record || tx.phase != rollbackAuthorized {
 		return Record{}, ErrLayout
 	}
@@ -179,6 +197,10 @@ func (t Transaction) SwitchCurrent(record Record) (present bool, err error) {
 		return false, err
 	}
 	defer tx.mu.Unlock()
+	return tx.switchCurrent(record)
+}
+
+func (tx *transactionState) switchCurrent(record Record) (present bool, err error) {
 	if tx.record != record || (tx.phase != updateIntent && tx.phase != rollbackIntent) {
 		return false, ErrLayout
 	}
@@ -238,12 +260,7 @@ func (tx *transactionState) switchInstallationCurrent(record Record) error {
 }
 
 // cancelIntent drops only the validated intent, never staging or versions.
-func (t Transaction) cancelIntent(record Record) error {
-	tx, err := t.enter()
-	if err != nil {
-		return err
-	}
-	defer tx.mu.Unlock()
+func (tx *transactionState) cancelIntent(record Record) error {
 	if tx.record != record || tx.phase != cancelIntent {
 		return ErrLayout
 	}
@@ -258,6 +275,10 @@ func (t Transaction) ConfirmIntent(record Record) error {
 		return err
 	}
 	defer tx.mu.Unlock()
+	return tx.confirmIntent(record)
+}
+
+func (tx *transactionState) confirmIntent(record Record) error {
 	if tx.record != record || tx.phase != confirmIntent {
 		return ErrLayout
 	}
@@ -275,22 +296,17 @@ func (t Transaction) ConfirmIntent(record Record) error {
 }
 
 // confirmActivation confirms a switched update before retiring obsolete evidence.
-func (t Transaction) confirmActivation(record Record) error {
-	if err := t.ConfirmIntent(record); err != nil {
+func (tx *transactionState) confirmActivation(record Record) error {
+	if err := tx.confirmIntent(record); err != nil {
 		return err
 	}
 	if record.Previous() == "" {
 		return nil
 	}
-	return t.retireSupersededEvidence(record)
+	return tx.retireSupersededEvidence(record)
 }
 
-func (t Transaction) retireSupersededEvidence(record Record) error {
-	tx, err := t.enter()
-	if err != nil {
-		return err
-	}
-	defer tx.mu.Unlock()
+func (tx *transactionState) retireSupersededEvidence(record Record) error {
 	if tx.record != record || tx.phase != retireEvidence {
 		return ErrLayout
 	}
