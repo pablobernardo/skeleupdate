@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 )
 
@@ -214,79 +213,44 @@ func TestDownloadFixtures(t *testing.T) {
 	}
 }
 
-func TestDownloadDeadlineDuringTempSetup(t *testing.T) {
-	for _, stage := range []string{"validation", "creation", "replacement"} {
-		t.Run(stage, func(t *testing.T) {
-			if stage == "replacement" && runtime.GOOS == "windows" {
-				t.Skip("fixture requires unlinking an open file")
-			}
+// Rate-limit identity is captured at client creation; other identities are
+// read when the failure is classified, even if a transport rebinds them.
+func TestDownloadErrorBinding(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		sentinel *error
+		modify   func(*downloadFixture)
+		requests int
+		snapshot bool
+	}{
+		{"rate limit", &ErrRateLimited, func(f *downloadFixture) { f.metadataStatus = http.StatusTooManyRequests }, 1, true},
+		{"missing asset", &ErrAssetNotFound, func(f *downloadFixture) { f.artifactCount = 0 }, 1, false},
+		{"invalid checksum", &ErrInvalidChecksum, func(f *downloadFixture) { f.setManifest("bad record") }, 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := *tc.sentinel
+			t.Cleanup(func() { *tc.sentinel = original })
+			*tc.sentinel = errors.New("before client creation")
+			before := *tc.sentinel
+			after := errors.New("during lookup")
 			dir := t.TempDir()
-			synctest.Test(t, func(t *testing.T) {
-				f := downloadFixture{
-					cfg: DownloadConfig{Owner: "example", Repository: "project", Tag: downloadTag, AssetName: archiveName},
-					dir: dir, metadataStatus: http.StatusOK, artifactCount: 1, checksumCount: 1, archiveSize: int64(len(archiveBytes)),
-				}
-				f.setManifest(fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(archiveBytes)), archiveName))
-				transport := downloadTransport(func(req *http.Request) (*http.Response, error) {
-					return f.respond(t, req), nil
-				})
-				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-				defer cancel()
-				release := make(chan struct{})
-				var entered, finished bool
-				pause := func() { entered = true; <-release }
-				var file *os.File
-				var got DownloadedArtifact
-				var err error
-				go func() {
-					got, err = downloadWithTempSetup(ctx, f.cfg, lookupManifest, transport, func() (string, error) {
-						if stage == "validation" {
-							pause()
-						}
-						return protectedTempDir(dir)
-					}, func(dir, pattern string) (*os.File, error) {
-						var createErr error
-						file, createErr = os.CreateTemp(dir, pattern)
-						if stage != "validation" {
-							pause()
-						}
-						return file, createErr
-					})
-					finished = true
-				}()
-				time.Sleep(2 * time.Second) // Virtual time; setup is still blocked.
-				synctest.Wait()
-				if !entered || !finished {
-					t.Errorf("after deadline: setup blocked = %v, Download returned = %v; want both true", entered, finished)
-				}
-				if stage == "replacement" && file != nil {
-					if err := os.Remove(file.Name()); err != nil {
-						t.Error(err)
-					} else if err := os.WriteFile(file.Name(), []byte("replacement"), 0600); err != nil {
-						t.Error(err)
-					}
-				}
-				close(release)
-				synctest.Wait()
-				if got != (DownloadedArtifact{}) || !errors.Is(err, context.DeadlineExceeded) || len(f.bodies) != 2 || !f.bodies[0].closed || !f.bodies[1].closed {
-					t.Errorf("Download = %+v, %v; responses = %+v; want zero result, deadline exceeded, and two closed responses", got, err, f.bodies)
-				}
-				if stage == "validation" && file != nil || stage != "validation" && file == nil {
-					t.Errorf("unexpected creation result: %v", file)
-				}
-				if file != nil {
-					if _, err := file.Stat(); !errors.Is(err, os.ErrClosed) {
-						t.Errorf("late file was not closed: %v", err)
-					}
-				}
-				if stage == "replacement" && file != nil {
-					if data, err := os.ReadFile(file.Name()); err != nil || string(data) != "replacement" {
-						t.Fatalf("replacement file changed: %q, %v", data, err)
-					}
-				} else if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
-					t.Fatalf("temporary entries = %v, %v; want none", entries, err)
-				}
-			})
+			f := downloadFixture{
+				cfg: DownloadConfig{Owner: "example", Repository: "project", Tag: downloadTag, AssetName: archiveName},
+				dir: dir, metadataStatus: http.StatusOK, artifactCount: 1, checksumCount: 1,
+			}
+			tc.modify(&f)
+			got, err := download(t.Context(), f.cfg, downloadTransport(func(req *http.Request) (*http.Response, error) {
+				*tc.sentinel = after
+				return f.respond(t, req), nil
+			}), dir)
+			want, notWant := after, before
+			if tc.snapshot {
+				want, notWant = before, after
+			}
+			files, listErr := os.ReadDir(dir)
+			if got != (DownloadedArtifact{}) || !errors.Is(err, want) || errors.Is(err, notWant) || len(f.bodies) != tc.requests || listErr != nil || len(files) != 0 {
+				t.Fatalf("Download = %+v, %v; requests = %d, temp entries = %v, %v; want zero result, %v, %d requests and no files", got, err, len(f.bodies), files, listErr, want, tc.requests)
+			}
 		})
 	}
 }

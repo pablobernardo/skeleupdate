@@ -1,6 +1,6 @@
 //go:build !unix
 
-package skeleupdate
+package download
 
 import "os"
 

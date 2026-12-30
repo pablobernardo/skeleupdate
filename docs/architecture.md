@@ -9,17 +9,26 @@ presentation, the decision to download and any use of the returned file.
 ## Package boundary
 
 Consumers import only `github.com/pablobernardo/skeleupdate`.
-The root owns the public discovery types, operations and error bindings.
+The root owns the public discovery and download types, operations and error
+bindings.
 [internal/discovery](../internal/discovery/discovery.go) validates inputs,
 orchestrates lookups and selects versions using decoded releases from
 [internal/github](../internal/github/releases.go). The GitHub adapter owns
 the wire format and HTTP requests. Neither internal package imports the
 root, and discovery does not copy the public configuration or release model.
 
-The root and these internal packages share full SemVer and segment validation
-from [internal/release](../internal/release/rules.go). That package also
-owns the distribution basename rule, checksum parser and 64 KiB manifest
-limit. The root maps checksum parse failures to public errors.
+[internal/download](../internal/download/download.go) owns acquisition:
+the shared deadline and no-replay transport, manifest lookup and verification,
+artifact streaming, and temporary-file ownership and cleanup. The root passes
+release coordinates and limits, optional trust, and public error bindings; it
+converts the result to the public artifact type. The GitHub client captures
+the rate-limit binding when it is created; other bindings are read when
+classifying failures.
+
+[internal/release](../internal/release/rules.go) supplies full SemVer and
+segment validation, the distribution basename rule, the checksum parser, and
+the 64 KiB manifest limit. Acquisition maps parse failures to public errors
+using the same helper as offline installation verification.
 
 [internal/archive](../internal/archive/archive.go) validates payload names
 using those same segment rules and parses bounded gzip/USTAR snapshots without
@@ -67,7 +76,7 @@ Consumers decide compatibility and obtain approval before installation.
    three times, only to the HTTPS distribution host
    `release-assets.githubusercontent.com`. It bounds and closes responses
    and verifies the byte counts against metadata.
-3. The root uses the shared parser to validate all checksum records before
+3. Acquisition uses the shared parser to validate all checksum records before
    requesting artifact bytes. It streams the artifact into an exclusively created,
    private temporary file, hashing as it writes. File names from GitHub
    never determine the local path.
@@ -88,10 +97,12 @@ lookup before any temporary file is created:
    and trusted comment. It then compares the authenticated identity literally
    with the configured owner, repository, product and tag. The untrusted
    comment has no authority.
-3. The root maps verification failure to `ErrAuthentication` through the same
-   helper used for local acquisition and offline reauthorization. On success,
-   the same manifest bytes go to the checksum parser. Only successful handoff
-   produces a nonzero opaque authenticated result.
+3. Acquisition maps verification failure to `ErrAuthentication` through the
+   same helper used for local acquisition and offline reauthorization. On
+   authentication success, it provides the exact manifest and signature bytes
+   only if installation preparation requested them, then validates the
+   checksum records. Only successful file handoff produces a nonzero opaque
+   authenticated result.
 
 All calls leave GitHub metadata untrusted. See the [security boundary](../SECURITY.md).
 

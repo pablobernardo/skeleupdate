@@ -101,7 +101,19 @@ func TestAuthenticatedDownload(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 200, ContentLength: -1, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})
-			got, err := downloadAuthenticated(ctx, cfg, transport, dir)
+			var proof, wantProof signedReleaseManifest
+			var record *signedReleaseManifest
+			switch tc.name {
+			case "official", "unsigned name", "replaced artifact":
+				record = &proof
+				wantProof = signedReleaseManifest{manifest: tc.manifest, signature: tc.sig}
+			case "replaced pair":
+				record = &proof
+			}
+			got, err := downloadAuthenticatedManifest(ctx, cfg, transport, dir, record)
+			if proof != wantProof {
+				t.Errorf("evidence was not recorded at authentication: got present %v, want exact bytes (present %v)", proof != (signedReleaseManifest{}), wantProof != (signedReleaseManifest{}))
+			}
 			if !errors.Is(err, tc.wantErr) || requests != tc.requests {
 				t.Fatalf("err=%v requests=%s", err, requests)
 			}

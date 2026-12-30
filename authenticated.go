@@ -5,12 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"runtime"
 
-	"github.com/pablobernardo/skeleupdate/internal/authenticity"
-	"github.com/pablobernardo/skeleupdate/internal/github"
-	"github.com/pablobernardo/skeleupdate/internal/release"
+	acquisition "github.com/pablobernardo/skeleupdate/internal/download"
 )
 
 // ErrAuthentication indicates an invalid signature or unexpected release identity.
@@ -41,11 +38,7 @@ func DownloadAuthenticated(ctx context.Context, cfg AuthenticatedDownloadConfig)
 	if runtime.GOOS == "windows" {
 		return AuthenticatedArtifact{}, fmt.Errorf("skeleupdate: DownloadAuthenticated on Windows cannot guarantee private temporary files: %w", errors.ErrUnsupported)
 	}
-	return downloadAuthenticated(ctx, cfg, nil, "")
-}
-
-func downloadAuthenticated(ctx context.Context, cfg AuthenticatedDownloadConfig, transport http.RoundTripper, dir string) (AuthenticatedArtifact, error) {
-	return downloadAuthenticatedManifest(ctx, cfg, transport, dir, nil)
+	return downloadAuthenticatedManifest(ctx, cfg, nil, "", nil)
 }
 
 // Only installation preparation asks for the bytes needed for offline
@@ -53,41 +46,19 @@ func downloadAuthenticated(ctx context.Context, cfg AuthenticatedDownloadConfig,
 type signedReleaseManifest struct{ manifest, signature string }
 
 func downloadAuthenticatedManifest(ctx context.Context, cfg AuthenticatedDownloadConfig, transport http.RoundTripper, dir string, proof *signedReleaseManifest) (AuthenticatedArtifact, error) {
-	trust := cfg
-	file, err := downloadWithTempSetup(ctx, cfg.DownloadConfig,
-		func(ctx context.Context, client *github.AssetClient, cfg DownloadConfig) (github.ReleaseAsset, []byte, error) {
-			return trust.lookupAuthenticated(ctx, client, cfg, proof)
-		}, transport, func() (string, error) { return protectedTempDir(dir) }, os.CreateTemp)
+	trust := acquisition.Trust{Product: cfg.Product, PublicKey: cfg.PublicKey}
+	if proof != nil {
+		trust.KeepEvidence = func(manifest, signature string) {
+			*proof = signedReleaseManifest{manifest: manifest, signature: signature}
+		}
+	}
+	file, err := acquisition.Fetch(ctx, cfg.Owner, cfg.Repository, cfg.Tag, cfg.AssetName, cfg.MaxBytes, transport, dir, &trust, acquisitionErrors())
 	if err != nil {
 		return AuthenticatedArtifact{}, err
 	}
-	return AuthenticatedArtifact{file: file}, nil
-}
-
-func (trust AuthenticatedDownloadConfig) lookupAuthenticated(ctx context.Context, client *github.AssetClient, cfg DownloadConfig, proof *signedReleaseManifest) (github.ReleaseAsset, []byte, error) {
-	if !release.ValidSegment(trust.Product) || trust.PublicKey == "" {
-		return github.ReleaseAsset{}, nil, ErrInvalidConfig
-	}
-	assets, signature, err := client.LookupSigned(ctx, cfg.Owner, cfg.Repository, cfg.Tag, cfg.AssetName)
-	if err != nil {
-		return github.ReleaseAsset{}, nil, downloadError(err)
-	}
-	artifact, manifest, err := readManifest(ctx, client, cfg, assets)
-	if err != nil {
-		return github.ReleaseAsset{}, nil, err
-	}
-	if err := trust.verifyReleaseManifest(manifest, signature); err != nil {
-		return github.ReleaseAsset{}, nil, err
-	}
-	if proof != nil {
-		*proof = signedReleaseManifest{manifest: string(manifest), signature: string(signature)}
-	}
-	return artifact, manifest, nil
+	return AuthenticatedArtifact{file: DownloadedArtifact(file)}, nil
 }
 
 func (trust AuthenticatedDownloadConfig) verifyReleaseManifest(manifest, signature []byte) error {
-	if !authenticity.Verify(trust.PublicKey, manifest, signature, trust.Owner, trust.Repository, trust.Product, trust.Tag) {
-		return ErrAuthentication
-	}
-	return nil
+	return acquisition.VerifyManifest(trust.PublicKey, manifest, signature, trust.Owner, trust.Repository, trust.Product, trust.Tag, &ErrAuthentication)
 }
