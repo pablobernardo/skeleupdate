@@ -327,3 +327,22 @@ func installReleaseFixture(t *testing.T, defect string, tags ...string) (Install
 	}
 	return cfg, bodies
 }
+
+func TestPreparationErrorBindings(t *testing.T) {
+	errs := publicationErrors().Acquisition
+	for _, tc := range []struct {
+		name      string
+		got, want *error
+	}{
+		{"invalid config", errs.InvalidConfig, &ErrInvalidConfig},
+		{"authentication", errs.Authentication, &ErrAuthentication},
+		{"checksum mismatch", errs.ChecksumMismatch, &ErrChecksumMismatch},
+		{"download too large", errs.DownloadTooLarge, &ErrDownloadTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.got != tc.want {
+				t.Fatalf("preparation errors must refer to the public sentinel (got %p, want %p)", tc.got, tc.want)
+			}
+		})
+	}
+}

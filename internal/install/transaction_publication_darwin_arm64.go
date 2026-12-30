@@ -114,7 +114,7 @@ func (tx *transactionState) publishEnrollment(ctx context.Context, policy Prepar
 		return ErrLayout
 	}
 	tx.phase = unvalidated
-	home, err := NewScratch(tx.homeParent, tx.device)
+	home, err := newScratch(tx.homeParent, tx.device)
 	if err != nil {
 		return err
 	}

@@ -31,7 +31,7 @@ type transactionState struct {
 	record     Record
 	phase      transactionPhase
 	recovering bool
-	scratch    *Scratch
+	scratch    *scratch
 	versions   *os.File // Update activation keeps the probed directory through retirement.
 }
 
@@ -119,7 +119,7 @@ func (tx *transactionState) run(use func(Transaction) error) (err error) {
 			err = errors.Join(err, tx.versions.Close())
 		}
 		if tx.scratch != nil {
-			err = errors.Join(err, tx.scratch.Close())
+			err = errors.Join(err, tx.scratch.close())
 		}
 	}()
 	return use(Transaction{state: tx})

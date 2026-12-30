@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -34,16 +33,7 @@ func publicationFixture(t *testing.T) (InspectConfig, func(string) (installation
 		}.ForInstallationTag(tag)
 		responses := make(map[string][]byte)
 		testfixture.AddSignedRelease(t, responses, private, 0, tag, policy.ArtifactName, "demo", "")
-		transport := testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-			const base = "https://api.github.com/repos/example/tools/releases/"
-			endpoint, ok := strings.CutPrefix(req.URL.String(), base)
-			body, exists := responses[endpoint]
-			if !ok || !exists {
-				t.Fatalf("unexpected request: %s", req.URL)
-			}
-			return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
-		})
-		return policy, transport
+		return policy, testfixture.InstallReleaseTransport(t, responses)
 	}
 }
 
@@ -193,14 +183,16 @@ func assertStoredRecordBytes(t *testing.T, cfg InspectConfig, want string) {
 	}
 }
 
+func mustWorkspace(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func assertPublicationLocked(t *testing.T, path string) {
 	t.Helper()
-	f, err := os.Open(path)
-	mustWorkspace(t, err)
-	defer func() { mustWorkspace(t, f.Close()) }()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
-		t.Fatalf("%q not exclusively locked: %v", path, err)
-	}
+	testfixture.AssertInstallationLocked(t, path)
 }
 
 // Plant the destination during download: enrollment relies on exclusive Home

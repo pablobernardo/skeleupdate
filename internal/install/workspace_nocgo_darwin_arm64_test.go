@@ -1,6 +1,6 @@
 //go:build !cgo
 
-package skeleupdate
+package install
 
 import (
 	"errors"
@@ -8,26 +8,26 @@ import (
 	"path/filepath"
 	"testing"
 
-	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/download"
 )
 
 func TestPreparationWithoutCGO(t *testing.T) {
 	root := t.TempDir()
-	cfg := InspectConfig{
+	cfg := Layout{
 		Product:    "demo",
 		Executable: "demo",
 		Home:       filepath.Join(root, "home"),
 		Launcher:   filepath.Join(root, "demo"),
 	}
-	err := withLockedInstallation(t.Context(), cfg, func(installation.Transaction) error {
+	err := WithTransaction(t.Context(), cfg, download.Errors{}, func(Transaction) error {
 		t.Error("preparation without cgo reached the callback")
 		return nil
 	})
 	if !errors.Is(err, errors.ErrUnsupported) {
-		t.Errorf("withLockedInstallation() = %v, want errors.ErrUnsupported", err)
+		t.Errorf("WithTransaction() = %v, want errors.ErrUnsupported", err)
 	}
-	if path, err := installation.PrepareVersion(t.Context(), cfg.Home, installation.PreparedPolicy{}, nil, acquisitionErrors()); path != "" || !errors.Is(err, errors.ErrUnsupported) {
-		t.Errorf("prepareInstallationVersion() = %q, %v; want empty path and errors.ErrUnsupported", path, err)
+	if path, err := PrepareVersion(t.Context(), cfg.Home, PreparedPolicy{}, nil, download.Errors{}); path != "" || !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("PrepareVersion() = %q, %v; want empty path and errors.ErrUnsupported", path, err)
 	}
 	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
 		t.Errorf("preparation changed the empty fixture: entries %v, error %v", entries, err)

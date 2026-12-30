@@ -1,6 +1,6 @@
 //go:build cgo
 
-package skeleupdate
+package install
 
 import (
 	"errors"
@@ -11,15 +11,33 @@ import (
 	"syscall"
 	"testing"
 
-	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"aead.dev/minisign"
 	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
-func workspaceFixture(t *testing.T) (InspectConfig, installation.PreparedPolicy) {
+func workspaceFixture(t *testing.T) (Layout, PreparedPolicy) {
 	t.Helper()
-	cfg, release := publicationFixture(t)
-	confirmedPublicationFixture(t, cfg, release)
-	policy, _ := release(fixtureActive)
+	root := t.TempDir()
+	cfg := Layout{Product: "demo", Executable: "demo", Home: filepath.Join(root, "home"), Launcher: filepath.Join(root, "demo")}
+	public, private, err := minisign.GenerateEdDSAKey(nil)
+	mustWorkspace(t, err)
+	policy := PreparedPolicy{
+		Product: cfg.Product, Executable: cfg.Executable, AssetName: testfixture.InstallAssetName, Notices: []string{"LICENSE"},
+		Owner: "example", Repository: "tools", ReleaseProduct: cfg.Product, PublicKey: public.String(),
+	}
+	invalidVersion := errors.New("workspace fixture: invalid version")
+	errs := PublicationErrors{Acquisition: evidenceTestErrors, InvalidVersion: &invalidVersion}
+	// Enroll and update through the real writer, keeping both signed versions.
+	for _, tag := range []string{"v1.0.0", "v2.0.0"} {
+		policy = policy.ForInstallationTag(tag)
+		responses := make(map[string][]byte)
+		testfixture.AddSignedRelease(t, responses, private, 0, tag, policy.ArtifactName, cfg.Executable, "")
+		mustWorkspace(t, WithPublication(t.Context(), cfg, policy, nil, testfixture.InstallReleaseTransport(t, responses), errs, nil, func(tx Transaction) error {
+			return tx.Activate(t.Context(), policy, false)
+		}))
+	}
+	mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "keep"), []byte("user data"), 0644))
+	mustWorkspace(t, os.Mkdir(filepath.Join(cfg.Home, "versions", "unregistered"), 0755))
 	return cfg, policy
 }
 
@@ -30,7 +48,7 @@ func mustWorkspace(t *testing.T, err error) {
 	}
 }
 
-func assertWorkspacePreserved(t *testing.T, cfg InspectConfig, before map[string]string, scratch ...string) {
+func assertWorkspacePreserved(t *testing.T, cfg Layout, before map[string]string, scratch ...string) {
 	t.Helper()
 	got := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	for _, dir := range scratch {
@@ -68,7 +86,7 @@ func TestPreparationWorkspace(t *testing.T) {
 			if !errors.Is(err, syscall.EWOULDBLOCK) {
 				t.Fatalf("contending operation: %v, want EWOULDBLOCK", err)
 			}
-			assertPublicationLocked(t, cfg.Home)
+			testfixture.AssertInstallationLocked(t, cfg.Home)
 			mustWorkspace(t, os.Mkdir(filepath.Join(dir, "nested"), 0700))
 			mustWorkspace(t, os.WriteFile(filepath.Join(dir, "nested", "staged"), []byte("partial"), 0600))
 			mustWorkspace(t, os.Symlink(cfg.Home, filepath.Join(dir, "link")))
@@ -120,7 +138,7 @@ func TestPreparationRefusesInconsistentInstallation(t *testing.T) {
 	before := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	cfg.Executable = "other"
 	policy.Executable = cfg.Executable
-	if err := withTestScratch(t, cfg, policy, unexpectedWorkspace(t)); !errors.Is(err, installation.ErrLayout) {
+	if err := withTestScratch(t, cfg, policy, unexpectedWorkspace(t)); !errors.Is(err, ErrLayout) {
 		t.Errorf("inconsistent layout returned %v, want layout error", err)
 	}
 	cfg.Executable = "demo"
@@ -143,7 +161,7 @@ func TestPreparationDoesNotDeleteReplacement(t *testing.T) {
 		mustWorkspace(t, os.Mkdir(dir, 0700))
 		return errors.Join(callbackErr, os.WriteFile(filepath.Join(dir, "keep"), []byte("replacement"), 0600))
 	})
-	if !errors.Is(err, callbackErr) || !errors.Is(err, installation.ErrPreparationChanged) {
+	if !errors.Is(err, callbackErr) || !errors.Is(err, ErrPreparationChanged) {
 		t.Errorf("want both callback and cleanup errors, got %v", err)
 	}
 	if replacement == "" {

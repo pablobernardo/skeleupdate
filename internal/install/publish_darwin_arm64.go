@@ -23,11 +23,11 @@ func (tx *transactionState) stageVersion(ctx context.Context, home *os.File, pol
 	if err := RequireVacantEntry(versions, tag); err != nil {
 		return err
 	}
-	scratch, err := NewScratch(home, tx.device)
+	scratch, err := newScratch(home, tx.device)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, scratch.Close()) }()
+	defer func() { err = errors.Join(err, scratch.close()) }()
 	if _, err := PrepareVersion(ctx, scratch.dir.Name(), policy, acquire, tx.errs); err != nil {
 		return err
 	}
@@ -73,16 +73,16 @@ func publishInstallationEntry(from *os.File, source string, to *os.File, target 
 	return nil
 }
 
-// Scratch owns a private sibling directory and its open descriptor.
-type Scratch struct {
+// scratch owns a private sibling directory and its open descriptor.
+type scratch struct {
 	parent, dir         *os.File
 	parentInfo, created os.FileInfo
 	published           bool // Only a private sibling Home can transfer ownership.
 }
 
-// NewScratch creates a checked private directory beneath a borrowed parent.
+// newScratch creates a checked private directory beneath a borrowed parent.
 // The caller must hold exclusion and close the scratch before the parent.
-func NewScratch(parent *os.File, device int32) (*Scratch, error) {
+func newScratch(parent *os.File, device int32) (*scratch, error) {
 	info, err := parent.Stat()
 	if err != nil {
 		return nil, err
@@ -102,27 +102,23 @@ func NewScratch(parent *os.File, device int32) (*Scratch, error) {
 	if err != nil {
 		return nil, errors.Join(err, removePreparationDir(parent.Name(), info, path, created))
 	}
-	scratch := &Scratch{parent: parent, dir: dir, parentInfo: info, created: created}
+	scratch := &scratch{parent: parent, dir: dir, parentInfo: info, created: created}
 	opened, err := dir.Stat()
 	if err != nil {
-		return nil, errors.Join(err, scratch.Close())
+		return nil, errors.Join(err, scratch.close())
 	}
 	if !os.SameFile(opened, created) {
 		return nil, errors.Join(ErrPreparationChanged, dir.Close())
 	}
 	if opened.Mode().Perm() != 0700 {
-		return nil, errors.Join(os.ErrPermission, scratch.Close())
+		return nil, errors.Join(os.ErrPermission, scratch.close())
 	}
 	return scratch, nil
 }
 
-// Dir returns the descriptor borrowed until Close. After publication its name
-// still denotes the original private path.
-func (s *Scratch) Dir() *os.File { return s.dir }
-
 // publishSibling renames the private directory exclusively within its parent.
 // The caller syncs the parent before allowing the next transition.
-func (s *Scratch) publishSibling(name string) error {
+func (s *scratch) publishSibling(name string) error {
 	if err := SamePreparationEntry(s.dir.Name(), s.created); err != nil {
 		return err
 	}
@@ -133,8 +129,8 @@ func (s *Scratch) publishSibling(name string) error {
 	return nil
 }
 
-// Close cleans up unpublished scratch and closes its descriptor in all cases.
-func (s *Scratch) Close() error {
+// close cleans up unpublished scratch and closes its descriptor in all cases.
+func (s *scratch) close() error {
 	var err error
 	if !s.published {
 		err = removePreparationDir(s.parent.Name(), s.parentInfo, s.dir.Name(), s.created)

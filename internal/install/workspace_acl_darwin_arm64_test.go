@@ -1,6 +1,6 @@
 //go:build cgo
 
-package skeleupdate
+package install
 
 import (
 	"errors"

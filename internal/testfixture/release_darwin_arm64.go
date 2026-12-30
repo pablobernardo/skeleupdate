@@ -1,9 +1,11 @@
 package testfixture
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -48,4 +50,18 @@ func AddSignedRelease(t *testing.T, bodies map[string][]byte, private minisign.P
 // InstallAssetName names the demo archive in the synthetic release.
 func InstallAssetName(tag, platform string) string {
 	return "demo_" + tag + "_" + platform + ".tar.gz"
+}
+
+// InstallReleaseTransport serves synthetic release bodies without dialing.
+func InstallReleaseTransport(t *testing.T, responses map[string][]byte) http.RoundTripper {
+	t.Helper()
+	return RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		const base = "https://api.github.com/repos/example/tools/releases/"
+		endpoint, ok := strings.CutPrefix(req.URL.String(), base)
+		body, exists := responses[endpoint]
+		if !ok || !exists {
+			t.Fatalf("unexpected request: %s", req.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
+	})
 }
