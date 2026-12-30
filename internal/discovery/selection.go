@@ -1,4 +1,4 @@
-package skeleupdate
+package discovery
 
 import (
 	"fmt"
@@ -7,13 +7,6 @@ import (
 	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 )
-
-func validateVersion(version string) error {
-	if release.FullVersion(version) == "" {
-		return fmt.Errorf("%w: %q", ErrInvalidVersion, version)
-	}
-	return nil
-}
 
 func highestStable(releases []github.Release) (github.Release, string, bool) {
 	var latest github.Release
@@ -41,40 +34,50 @@ func highestStable(releases []github.Release) (github.Release, string, bool) {
 	return latest, latestVersion, ambiguous
 }
 
-func selectRelease(cfg Config, releases []github.Release) (Result, error) {
+func selectRelease(current string, assetName func(string) string, releases []github.Release, errs Errors) (tag, asset string, comparison int, err error) {
 	latest, latestVersion, ambiguous := highestStable(releases)
 	if latestVersion == "" {
-		return Result{}, ErrNoStableRelease
+		return "", "", 0, *errs.NoStableRelease
 	}
 
-	result := Result{CurrentVersion: cfg.CurrentVersion, LatestVersion: latest.Tag}
-	switch semver.Compare(release.FullVersion(cfg.CurrentVersion), latestVersion) {
-	case 0:
-		result.Status = UpToDate
-		return result, nil
-	case 1:
-		result.Status = Ahead
-		return result, nil
+	comparison = semver.Compare(release.FullVersion(current), latestVersion)
+	if comparison >= 0 {
+		return latest.Tag, "", comparison, nil
 	}
 	if ambiguous {
-		return Result{}, ErrAmbiguousRelease
+		return "", "", 0, *errs.AmbiguousRelease
 	}
 
-	name := cfg.AssetName(latest.Tag)
+	name := assetName(latest.Tag)
 	var found bool
 	for _, candidate := range latest.Assets {
 		if candidate.Name != name || candidate.State != "uploaded" {
 			continue
 		}
 		if found {
-			return Result{}, fmt.Errorf("%w: %q in %q", ErrAmbiguousAsset, name, latest.Tag)
+			return "", "", 0, fmt.Errorf("%w: %q in %q", *errs.AmbiguousAsset, name, latest.Tag)
 		}
 		found = true
 	}
 	if !found {
-		return Result{}, fmt.Errorf("%w: %q in %q", ErrAssetNotFound, name, latest.Tag)
+		return "", "", 0, fmt.Errorf("%w: %q in %q", *errs.AssetNotFound, name, latest.Tag)
 	}
-	result.Status = UpdateAvailable
-	result.AssetName = name
-	return result, nil
+	return latest.Tag, name, comparison, nil
+}
+
+func uploaded(assets []github.Asset, name string, errs Errors) (bool, error) {
+	found := false
+	for _, asset := range assets {
+		if asset.Name != name {
+			continue
+		}
+		if found {
+			return false, *errs.AmbiguousAsset
+		}
+		if asset.State != "uploaded" {
+			return false, *errs.IncompleteDiscovery
+		}
+		found = true
+	}
+	return found, nil
 }
