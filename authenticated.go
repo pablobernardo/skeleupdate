@@ -38,27 +38,14 @@ func DownloadAuthenticated(ctx context.Context, cfg AuthenticatedDownloadConfig)
 	if runtime.GOOS == "windows" {
 		return AuthenticatedArtifact{}, fmt.Errorf("skeleupdate: DownloadAuthenticated on Windows cannot guarantee private temporary files: %w", errors.ErrUnsupported)
 	}
-	return downloadAuthenticatedManifest(ctx, cfg, nil, "", nil)
+	trust := acquisition.Trust{Product: cfg.Product, PublicKey: cfg.PublicKey}
+	return downloadAuthenticated(ctx, cfg.DownloadConfig, trust, nil, "")
 }
 
-// Only installation preparation asks for the bytes needed for offline
-// authorization. The public artifact remains a comparable file description.
-type signedReleaseManifest struct{ manifest, signature string }
-
-func downloadAuthenticatedManifest(ctx context.Context, cfg AuthenticatedDownloadConfig, transport http.RoundTripper, dir string, proof *signedReleaseManifest) (AuthenticatedArtifact, error) {
-	trust := acquisition.Trust{Product: cfg.Product, PublicKey: cfg.PublicKey}
-	if proof != nil {
-		trust.KeepEvidence = func(manifest, signature string) {
-			*proof = signedReleaseManifest{manifest: manifest, signature: signature}
-		}
-	}
+func downloadAuthenticated(ctx context.Context, cfg DownloadConfig, trust acquisition.Trust, transport http.RoundTripper, dir string) (AuthenticatedArtifact, error) {
 	file, err := acquisition.Fetch(ctx, cfg.Owner, cfg.Repository, cfg.Tag, cfg.AssetName, cfg.MaxBytes, transport, dir, &trust, acquisitionErrors())
 	if err != nil {
 		return AuthenticatedArtifact{}, err
 	}
 	return AuthenticatedArtifact{file: DownloadedArtifact(file)}, nil
-}
-
-func (trust AuthenticatedDownloadConfig) verifyReleaseManifest(manifest, signature []byte) error {
-	return acquisition.VerifyManifest(trust.PublicKey, manifest, signature, trust.Owner, trust.Repository, trust.Product, trust.Tag, &ErrAuthentication)
 }

@@ -10,18 +10,21 @@ import (
 	"reflect"
 	"strconv"
 	"testing"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func TestEnrollLocalOffline(t *testing.T) {
 	const older, tag, newer = "v0.9.0", "1.0.0", "v2.0.0"
 	cfg, bodies := installReleaseFixture(t, "", tag, older, newer)
 	directory := writeLocalRelease(t, cfg, tag, bodies, 1)
-	requests := serveInstallReleases(t, bodies)
-	original := snapshotEvidenceFixture(t, directory)
+	requests := testfixture.ServeInstallReleases(t, bodies)
+	original := testfixture.SnapshotTree(t, directory)
 
 	mustWorkspace(t, EnrollLocal(t.Context(), cfg, tag, directory))
 	_, executable := assertPublicInstallation(t, cfg.InspectConfig, tag, "")
-	if !reflect.DeepEqual(original, snapshotEvidenceFixture(t, directory)) || requests.Load() != 0 {
+	if !reflect.DeepEqual(original, testfixture.SnapshotTree(t, directory)) || requests.Load() != 0 {
 		t.Fatal("enrollment changed the source materials or made HTTP requests")
 	}
 
@@ -35,12 +38,12 @@ func TestEnrollLocalOffline(t *testing.T) {
 				source = writeLocalRelease(t, cfg, tc.tag, bodies, tc.first)
 			}
 			root := filepath.Dir(cfg.Home)
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			if err := EnrollLocal(t.Context(), cfg, tc.tag, source); !errors.Is(err, os.ErrExist) {
 				t.Errorf("EnrollLocal on a managed installation = %v; want os.ErrExist", err)
 			}
 			_, active := assertPublicInstallation(t, cfg.InspectConfig, tag, "")
-			if !os.SameFile(executable, active) || !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) || requests.Load() != 0 {
+			if !os.SameFile(executable, active) || !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) || requests.Load() != 0 {
 				t.Fatalf("rejected enrollment changed the winner or made HTTP requests: requests = %d", requests.Load())
 			}
 		})
@@ -58,7 +61,7 @@ func TestEnrollLocalRejects(t *testing.T) {
 		{"tampered manifest", preparedManifest, ErrAuthentication},
 		{"tampered archive", "", ErrChecksumMismatch},
 		{"oversized archive", "", ErrDownloadTooLarge},
-		{"symlink archive", "", errInstallationLayout},
+		{"symlink archive", "", installation.ErrLayout},
 		{"substituted archive from another signed release", "", ErrChecksumMismatch},
 		{"wrong repository identity", "", ErrAuthentication},
 		{"wrong product identity", "", ErrAuthentication},
@@ -73,7 +76,7 @@ func TestEnrollLocalRejects(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			directory := writeLocalRelease(t, cfg, tag, bodies, 1)
-			requests := serveInstallReleases(t, bodies)
+			requests := testfixture.ServeInstallReleases(t, bodies)
 			name, requestedTag, status := tc.material, tag, Absent
 			if name == "" {
 				name = cfg.AssetName(tag, "darwin_arm64")
@@ -104,7 +107,7 @@ func TestEnrollLocalRejects(t *testing.T) {
 			case "cancel before acquisition":
 				cfg.AssetName = func(tag, platform string) string {
 					cancel()
-					return installAssetName(tag, platform)
+					return testfixture.InstallAssetName(tag, platform)
 				}
 			case "prerelease tag":
 				requestedTag += "-rc.1"
@@ -113,14 +116,14 @@ func TestEnrollLocalRejects(t *testing.T) {
 				mustWorkspace(t, os.WriteFile(cfg.Launcher, []byte("unmanaged"), 0700))
 			}
 			root := filepath.Dir(cfg.Home)
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			if err := EnrollLocal(ctx, cfg, requestedTag, directory); !errors.Is(err, tc.want) {
 				t.Errorf("EnrollLocal = %v; want %v", err, tc.want)
 			}
 			if got, err := InspectInstallation(cfg.InspectConfig); err != nil || got != (InstallationInfo{Status: status}) {
 				t.Errorf("InspectInstallation = %+v, %v; want %v and empty tags", got, err, status)
 			}
-			if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) || requests.Load() != 0 {
+			if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) || requests.Load() != 0 {
 				t.Fatalf("rejected enrollment changed state or made HTTP requests: requests = %d", requests.Load())
 			}
 		})

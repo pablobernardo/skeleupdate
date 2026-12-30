@@ -6,8 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func TestRollbackCrashRecovery(t *testing.T) {
@@ -25,9 +29,9 @@ func TestRollbackCrashRecovery(t *testing.T) {
 			mustWorkspace(t, Install(ctx, cfg, rollbackSecond))
 			root := filepath.Dir(cfg.Home)
 			mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "user-data"), []byte("synthetic user data"), 0600))
-			denyInstallNetwork(t)
+			testfixture.DenyNetwork(t)
 
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			currentPath := filepath.Join(cfg.Home, "current")
 			recordPath := filepath.Join(cfg.Home, "state", installationRecordName)
 			current, err := os.Lstat(currentPath)
@@ -36,9 +40,9 @@ func TestRollbackCrashRecovery(t *testing.T) {
 			mustWorkspace(t, err)
 			originalRecord, err := os.Lstat(recordPath)
 			mustWorkspace(t, err)
-			wantRecord, err := readInspectionRecord(cfg.InspectConfig)
+			wantRecord, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
 			mustWorkspace(t, err)
-			wantRecord.Rollback = true
+			wantRecord = wantRecord.BeginRollback()
 
 			kill := startInstallationCrashChild(t, tc.boundary, crashChildFixture{Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey})
 			info, err := InspectInstallation(cfg.InspectConfig)
@@ -46,10 +50,12 @@ func TestRollbackCrashRecovery(t *testing.T) {
 			if err != nil || info != want {
 				t.Fatalf("InspectInstallation at interruption = %+v, %v; want %+v", info, err, want)
 			}
-			record, err := readInspectionRecord(cfg.InspectConfig)
+			record, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
 			if err != nil || record != wantRecord {
 				t.Fatalf("interrupted record = %+v, %v; want %+v", record, err, wantRecord)
 			}
+			wantData := boundRecordBytes(cfg.InspectConfig, rollbackSecond, rollbackFirst, "")
+			assertStoredRecordBytes(t, cfg.InspectConfig, strings.TrimSuffix(wantData, "}")+`,"rollback":true}`)
 			if got, err := os.Readlink(currentPath); err != nil || got != "versions/"+tc.current {
 				t.Fatalf("interrupted current = %q, %v; want versions/%s", got, err, tc.current)
 			}
@@ -58,7 +64,7 @@ func TestRollbackCrashRecovery(t *testing.T) {
 			assertActivationLinkIdentity(t, currentPath, current, tc.current == rollbackSecond)
 			pausedCurrent, err := os.Lstat(currentPath)
 			mustWorkspace(t, err)
-			paused := snapshotEvidenceFixture(t, root)
+			paused := testfixture.SnapshotTree(t, root)
 			before[recordPath], before[currentPath] = paused[recordPath], paused[currentPath]
 			if !reflect.DeepEqual(before, paused) {
 				t.Fatal("rollback changed an entry other than the record or current")
@@ -71,11 +77,11 @@ func TestRollbackCrashRecovery(t *testing.T) {
 				return Rollback(ctx, cfg, rollbackSecond, rollbackFirst)
 			})
 			kill()
-			if !reflect.DeepEqual(paused, snapshotEvidenceFixture(t, root)) {
+			if !reflect.DeepEqual(paused, testfixture.SnapshotTree(t, root)) {
 				t.Fatal("child termination changed the paused state")
 			}
 
-			assertRollbackRefused(t, cfg, errInstallationLayout, func() error { return Install(ctx, cfg, rollbackThird) })
+			assertRollbackRefused(t, cfg, installation.ErrLayout, func() error { return Install(ctx, cfg, rollbackThird) })
 			assertRollbackRefused(t, cfg, ErrRollbackUnavailable, func() error {
 				return Rollback(ctx, cfg, rollbackSecond, rollbackFirst)
 			})

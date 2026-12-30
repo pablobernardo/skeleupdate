@@ -17,6 +17,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 const (
@@ -37,7 +40,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 		active, previous  string // After recovery.
 		wantErr           error
 	}{
-		{"initial_private", "initial_private", true, false, Absent, "", "", "", "", errInstallationLayout},
+		{"initial_private", "initial_private", true, false, Absent, "", "", "", "", installation.ErrLayout},
 		{"initial_published", "published", true, false, RecoveryRequired, crashTarget, crashTarget, crashTarget, "", nil},
 		{"initial_launcher", "initial_launcher", true, true, RecoveryRequired, crashTarget, crashTarget, crashTarget, "", nil},
 		{"update_staged", "update_staged", false, true, Managed, "", crashActive, crashActive, crashOldest, nil},
@@ -46,12 +49,12 @@ func TestInstallationCrashRecovery(t *testing.T) {
 		{"update_published", "published", false, true, RecoveryRequired, crashTarget, crashActive, crashTarget, crashActive, nil},
 		{"update_switched", "update_switched", false, true, RecoveryRequired, crashTarget, crashTarget, crashTarget, crashActive, nil},
 		{"update_confirmed", "update_confirmed", false, true, Managed, "", crashTarget, crashTarget, crashActive, nil},
-		{"foreign_launcher", "published", true, false, RecoveryRequired, crashTarget, crashTarget, "", "", errInstallationLayout},
-		{"missing_evidence", "published", false, true, RecoveryRequired, crashTarget, crashActive, "", "", errInstallationLayout},
+		{"foreign_launcher", "published", true, false, RecoveryRequired, crashTarget, crashTarget, "", "", installation.ErrLayout},
+		{"missing_evidence", "published", false, true, RecoveryRequired, crashTarget, crashActive, "", "", installation.ErrLayout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, bodies := installReleaseFixture(t, "", crashOldest, crashActive, crashTarget)
-			requests := serveInstallReleases(t, bodies)
+			requests := testfixture.ServeInstallReleases(t, bodies)
 			transport := http.DefaultTransport
 			root := filepath.Dir(cfg.Home)
 			mustWorkspace(t, os.WriteFile(filepath.Join(root, "shared"), []byte("shared data"), 0600))
@@ -66,7 +69,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 					mustWorkspace(t, os.WriteFile(filepath.Join(dir, "keep"), []byte(name), 0600))
 				}
 			}
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			launcher, err := os.Lstat(cfg.Launcher)
 			if err != nil && (!tc.initial || !errors.Is(err, os.ErrNotExist)) {
 				t.Fatal(err)
@@ -84,7 +87,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 			}
 			kill := startInstallationCrashChild(t, tc.boundary, crashChildFixture{Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey, Releases: bodies, Authorized: tc.name == "authorized_intent"})
 
-			paused := snapshotEvidenceFixture(t, root)
+			paused := testfixture.SnapshotTree(t, root)
 			if earlyUpdate {
 				assertActivationLinkIdentity(t, recordPath, originalRecord, tc.pending == "")
 				assertActivationLinkIdentity(t, currentPath, originalCurrent, true)
@@ -101,10 +104,10 @@ func TestInstallationCrashRecovery(t *testing.T) {
 			if status, err := Inspect(cfg.InspectConfig); err != nil || status != tc.status {
 				t.Fatalf("Inspect at interruption = %v, %v; want %v", status, err, tc.status)
 			}
-			var record installationRecord
+			var record installation.Record
 			var current os.FileInfo
 			if tc.status != Absent {
-				record, err = readInspectionRecord(cfg.InspectConfig)
+				record, err = installation.ReadRecord(installation.Layout(cfg.InspectConfig))
 				mustWorkspace(t, err)
 				active, previous := "", ""
 				if !tc.initial {
@@ -113,7 +116,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				if tc.boundary == "update_confirmed" {
 					active, previous = crashTarget, crashActive
 				}
-				if record.Active != active || record.Previous != previous || record.Pending != tc.pending {
+				if record.Active() != active || record.Previous() != previous || record.Pending() != tc.pending {
 					t.Fatalf("interrupted record = %+v; want %q/%q/%q", record, active, previous, tc.pending)
 				}
 				current, err = os.Lstat(currentPath)
@@ -132,7 +135,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 			}
 			assertCrashStaging(t, cfg, tc.boundary)
 
-			denyInstallNetwork(t)
+			testfixture.DenyNetwork(t)
 			if earlyUpdate || tc.name == "initial_published" || tc.name == "update_published" {
 				// Check each inode independently: both public calls try the parent
 				// lock first, so their errors alone cannot prove the Home lock.
@@ -149,7 +152,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				}
 			}
 			kill()
-			if !reflect.DeepEqual(paused, snapshotEvidenceFixture(t, root)) {
+			if !reflect.DeepEqual(paused, testfixture.SnapshotTree(t, root)) {
 				t.Fatal("competing calls or child termination changed the paused state")
 			}
 
@@ -165,15 +168,15 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				proof := filepath.Join(cfg.Home, "versions", crashTarget, preparedEvidenceDir, preparedArchive)
 				mustWorkspace(t, os.Rename(proof, filepath.Join(root, "saved-archive")))
 			}
-			before = snapshotEvidenceFixture(t, root)
+			before = testfixture.SnapshotTree(t, root)
 			for attempt := 1; attempt <= 2; attempt++ {
 				if err := Recover(t.Context(), cfg); !errors.Is(err, tc.wantErr) {
 					t.Fatalf("Recover #%d = %v; want %v", attempt, err, tc.wantErr)
 				}
 				if attempt == 1 && tc.wantErr == nil && tc.status == RecoveryRequired {
-					assertActivationConfirmed(t, cfg.InspectConfig, record, before, tc.boundary == "update_intent")
-					before = snapshotEvidenceFixture(t, root)
-				} else if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+					assertActivationConfirmed(t, cfg.InspectConfig, record.Active(), record.Previous(), record.Pending(), before, tc.boundary == "update_intent")
+					before = testfixture.SnapshotTree(t, root)
+				} else if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 					t.Fatalf("Recover #%d modified a confirmed, ambiguous or absent installation", attempt)
 				}
 			}
@@ -193,7 +196,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				http.DefaultTransport = transport
 				mustWorkspace(t, Install(t.Context(), cfg, crashOldest))
 				assertInstalled(t, cfg, crashOldest, "")
-				after := snapshotEvidenceFixture(t, root)
+				after := testfixture.SnapshotTree(t, root)
 				for path, value := range before {
 					if after[path] != value {
 						t.Errorf("fresh Install adopted or changed %q", path)
@@ -226,12 +229,12 @@ func assertCrashStaging(t *testing.T, cfg InstallConfig, boundary string) {
 			if len(nested) != 1 {
 				t.Fatalf("expected one nested staging directory, got %v", nested)
 			}
-			assertPreparedNames(t, staging[0], filepath.Base(nested[0]), "state", "versions")
+			testfixture.AssertPreparedNames(t, staging[0], filepath.Base(nested[0]), "state", "versions")
 		} else {
 			dir, err := os.Open(staging[0])
 			mustWorkspace(t, err)
 			defer dir.Close()
-			mustWorkspace(t, reauthorizePreparedVersion(t.Context(), dir, cfg.preparedPolicy().forInstallationTag(crashTarget)))
+			mustWorkspace(t, installation.ReauthorizeVersion(t.Context(), dir, cfg.preparedPolicy().ForInstallationTag(crashTarget), acquisitionErrors()))
 			if _, err := os.Lstat(filepath.Join(cfg.Home, "versions", crashTarget)); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("pending version already published: %v", err)
 			}
@@ -316,11 +319,11 @@ func TestInstallationCrashChild(t *testing.T) {
 	var fixture crashChildFixture
 	mustWorkspace(t, json.NewDecoder(os.Stdin).Decode(&fixture))
 	cfg := InstallConfig{InspectConfig: fixture.Layout, Owner: "example", Repository: "tools",
-		PublicKey: fixture.PublicKey, AssetName: installAssetName, Notices: []string{"LICENSE"}}
+		PublicKey: fixture.PublicKey, AssetName: testfixture.InstallAssetName, Notices: []string{"LICENSE"}}
 	ctx := t.Context()
 	switch boundary {
 	case "enroll_published":
-		requests := serveInstallReleases(t, nil)
+		requests := testfixture.ServeInstallReleases(t, nil)
 		cfg = atInitialEnrollmentPublication(cfg, func() {
 			if got := requests.Load(); got != 0 {
 				t.Fatalf("child made %d HTTP requests during offline enrollment", got)
@@ -329,7 +332,7 @@ func TestInstallationCrashChild(t *testing.T) {
 		})
 		t.Fatalf("public EnrollLocal returned without interruption: %v", EnrollLocal(ctx, cfg, crashTarget, fixture.LocalDirectory))
 	case "update_staged", "update_intent":
-		requests := serveInstallReleases(t, fixture.Releases)
+		requests := testfixture.ServeInstallReleases(t, fixture.Releases)
 		observeUpdatePublication = func(intentSynced bool) {
 			if intentSynced == (boundary == "update_intent") {
 				if got := requests.Load(); got != 4 {
@@ -343,7 +346,7 @@ func TestInstallationCrashChild(t *testing.T) {
 		}
 		t.Fatalf("public Install returned without interruption: %v", Install(ctx, cfg, crashTarget))
 	case "rollback_intent", "rollback_switched":
-		denyInstallNetwork(t)
+		testfixture.DenyNetwork(t)
 		observeRollback = func(currentSwitched bool) {
 			if currentSwitched == (boundary == "rollback_switched") {
 				stop()
@@ -351,9 +354,9 @@ func TestInstallationCrashChild(t *testing.T) {
 		}
 		t.Fatalf("public Rollback returned without interruption: %v", Rollback(ctx, cfg, rollbackSecond, rollbackFirst))
 	}
-	policy := cfg.preparedPolicy().forInstallationTag(crashTarget)
-	denyInstallNetwork(t)
-	transport := downloadTransport(func(req *http.Request) (*http.Response, error) {
+	policy := cfg.preparedPolicy().ForInstallationTag(crashTarget)
+	testfixture.DenyNetwork(t)
+	transport := testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		endpoint, ok := strings.CutPrefix(req.URL.String(), "https://api.github.com/repos/example/tools/releases/")
 		body, exists := fixture.Releases[endpoint]
 		if !ok || !exists {

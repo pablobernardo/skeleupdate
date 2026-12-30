@@ -8,13 +8,14 @@ import (
 	"os"
 	"path/filepath"
 
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"golang.org/x/sys/unix"
 )
 
 // activate shares the offline transition between the publication continuation
 // and recovery. The caller holds the parent and Home locks throughout. Home's
 // descriptor may still be named for the private sibling used in enrollment.
-func (tx *lockedInstallation) activate(ctx context.Context, policy preparedVersionPolicy, recovering bool) (err error) {
+func (tx *lockedInstallation) activate(ctx context.Context, policy installation.PreparedPolicy, recovering bool) (err error) {
 	record, status, err := tx.validateForActivation(ctx, policy, recovering)
 	if err != nil {
 		return err
@@ -24,31 +25,30 @@ func (tx *lockedInstallation) activate(ctx context.Context, policy preparedVersi
 		return nil
 	case RecoveryRequired:
 	default:
-		return errInstallationLayout
+		return installation.ErrLayout
 	}
-	if record.Rollback {
+	if record.RollbackPending() {
 		return tx.recoverRollback(record)
 	}
-	if record.Active == "" {
+	if record.Active() == "" {
 		if err := tx.activateInitialLauncher(recovering); err != nil {
 			return err
 		}
 		return tx.confirmActivation(record)
 	}
 
-	versions, err := openWritableInstallationDirectory(filepath.Join(tx.cfg.Home, "versions"), tx.device)
+	versions, err := installation.OpenWritableDirectory(filepath.Join(tx.cfg.Home, "versions"), tx.device)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, versions.Close()) }()
-	if vacancy := requireInstallationVacancy(versions, record.Pending); vacancy == nil {
+	if vacancy := installation.RequireVacantEntry(versions, record.Pending()); vacancy == nil {
 		if !recovering {
-			return errInstallationLayout
+			return installation.ErrLayout
 		}
 		// The validator requires current to select Active when Pending is
 		// absent. Cancel only the intent, never adopt or delete staging.
-		record.Pending = ""
-		return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record)
+		return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record.CancelIntent())
 	} else if !errors.Is(vacancy, os.ErrExist) {
 		return vacancy
 	}
@@ -63,13 +63,13 @@ func (tx *lockedInstallation) activate(ctx context.Context, policy preparedVersi
 	return tx.confirmAndRetireActivation(versions, record)
 }
 
-func (tx *lockedInstallation) confirmAndRetireActivation(versions *os.File, record installationRecord) error {
+func (tx *lockedInstallation) confirmAndRetireActivation(versions *os.File, record installation.Record) error {
 	if err := tx.confirmActivation(record); err != nil {
 		return err
 	}
-	if record.Previous != "" {
-		if err := retireInstallationEvidence(versions, record.Previous, tx.device); err != nil {
-			return fmt.Errorf("skeleupdate: activation confirmed; retire evidence for %q: %w", record.Previous, err)
+	if record.Previous() != "" {
+		if err := installation.RetireEvidence(versions, record.Previous(), tx.device); err != nil {
+			return fmt.Errorf("skeleupdate: activation confirmed; retire evidence for %q: %w", record.Previous(), err)
 		}
 	}
 	return nil
@@ -92,7 +92,7 @@ func (tx *lockedInstallation) activateInitialLauncher(recovering bool) error {
 			return fmt.Errorf("skeleupdate: read existing launcher: %w", readErr)
 		}
 		if string(buf[:n]) != target {
-			return errInstallationLayout
+			return installation.ErrLayout
 		}
 		err = nil
 	}
@@ -105,26 +105,25 @@ func (tx *lockedInstallation) activateInitialLauncher(recovering bool) error {
 
 // recoverRollback never makes the switch: only a caller with an explicit
 // pair may do that. Recovery preserves whichever verified side is visible.
-func (tx *lockedInstallation) recoverRollback(record installationRecord) error {
+func (tx *lockedInstallation) recoverRollback(record installation.Record) error {
 	current, err := os.Readlink(filepath.Join(tx.cfg.Home, "current"))
 	if err != nil {
 		return err
 	}
 	switch current {
-	case filepath.Join("versions", record.Active):
-		record.Rollback = false
-		return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record)
-	case filepath.Join("versions", record.Previous):
+	case filepath.Join("versions", record.Active()):
+		return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record.CancelIntent())
+	case filepath.Join("versions", record.Previous()):
 		return tx.confirmActivation(record)
 	default:
-		return errInstallationLayout
+		return installation.ErrLayout
 	}
 }
 
-func (tx *lockedInstallation) switchInstallationCurrent(record installationRecord) error {
-	tag := record.Pending
-	if record.Rollback {
-		tag = record.Previous
+func (tx *lockedInstallation) switchInstallationCurrent(record installation.Record) error {
+	tag := record.Pending()
+	if record.RollbackPending() {
+		tag = record.Previous()
 	}
 	target := filepath.Join("versions", tag)
 	current, err := os.Readlink(filepath.Join(tx.cfg.Home, "current"))
@@ -134,8 +133,8 @@ func (tx *lockedInstallation) switchInstallationCurrent(record installationRecor
 	if current == target {
 		return nil
 	}
-	if current != filepath.Join("versions", record.Active) {
-		return errInstallationLayout
+	if current != filepath.Join("versions", record.Active()) {
+		return installation.ErrLayout
 	}
 	fd := int(tx.home.Fd())
 	tmp := ".current-" + rand.Text()
@@ -148,53 +147,10 @@ func (tx *lockedInstallation) switchInstallationCurrent(record installationRecor
 	return nil
 }
 
-func (tx *lockedInstallation) confirmActivation(record installationRecord) error {
+func (tx *lockedInstallation) confirmActivation(record installation.Record) error {
 	// Sync Home even on resumption, when this call did not replace current.
 	if err := tx.home.Sync(); err != nil {
 		return err
 	}
-	if record.Rollback {
-		record.Active, record.Previous, record.Rollback = record.Previous, record.Active, false
-	} else {
-		record.Previous, record.Active, record.Pending = record.Active, record.Pending, ""
-	}
-	return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record)
-}
-
-// Only the Previous authenticated by this transaction can be retired, and
-// only after the new record is synced. Do not rediscover obsolete evidence.
-func retireInstallationEvidence(versions *os.File, tag string, device int32) (err error) {
-	version, _, err := openPreparedEntry(versions, tag, os.ModeDir, 0700, device)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, version.Close()) }()
-	proof, _, err := openPreparedEntry(version, preparedEvidenceDir, os.ModeDir, 0700, device)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, proof.Close()) }()
-	names := []string{preparedManifest, preparedSignature, preparedArchive}
-	if err := exactPreparedEntries(proof, names...); err != nil {
-		return err
-	}
-	// Recheck all types, modes and ownership before unlinking any known file.
-	for _, name := range names {
-		f, _, err := openPreparedEntry(proof, name, 0, 0600, device)
-		if err != nil {
-			return err
-		}
-		if err := f.Close(); err != nil {
-			return err
-		}
-	}
-	for _, name := range names {
-		if err := unix.Unlinkat(int(proof.Fd()), name, 0); err != nil {
-			return fmt.Errorf("skeleupdate: retire evidence file %q: %w", name, err)
-		}
-	}
-	if err := unix.Unlinkat(int(version.Fd()), preparedEvidenceDir, unix.AT_REMOVEDIR); err != nil {
-		return fmt.Errorf("skeleupdate: retire evidence directory for %q: %w", tag, err)
-	}
-	return version.Sync()
+	return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record.ConfirmIntent())
 }

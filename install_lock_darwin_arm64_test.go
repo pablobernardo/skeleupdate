@@ -3,7 +3,6 @@
 package skeleupdate
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -11,6 +10,9 @@ import (
 	"reflect"
 	"syscall"
 	"testing"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func TestInstallationPublicationContention(t *testing.T) {
@@ -27,13 +29,13 @@ func TestInstallationPublicationContention(t *testing.T) {
 			mustWorkspace(t, err)
 			t.Cleanup(func() { mustWorkspace(t, f.Close()) })
 			mustWorkspace(t, syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			policy, _ := release("v3.0.0")
-			err = withInstallationPublication(t.Context(), cfg, policy, nil, downloadTransport(func(*http.Request) (*http.Response, error) {
+			err = withInstallationPublication(t.Context(), cfg, policy, nil, testfixture.RoundTripFunc(func(*http.Request) (*http.Response, error) {
 				t.Fatal("contender attempted a request")
 				return nil, nil
 			}), func(*lockedInstallation) error { t.Fatal("contender entered continuation"); return nil })
-			if !errors.Is(err, syscall.EWOULDBLOCK) || !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+			if !errors.Is(err, syscall.EWOULDBLOCK) || !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 				t.Fatalf("contention did not refuse without changes: %v", err)
 			}
 		})
@@ -42,13 +44,13 @@ func TestInstallationPublicationContention(t *testing.T) {
 
 func TestInstallationPublicationValidatesUnpublishedIntent(t *testing.T) {
 	cfg, release := publicationFixture(t)
-	state := confirmedPublicationFixture(t, cfg, release)
-	state.Pending = "v3.0.0"
-	data, err := json.Marshal(state)
+	confirmedPublicationFixture(t, cfg, release)
+	data := boundRecordBytes(cfg, fixtureActive, fixturePrevious, "v3.0.0")
+	mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "state", "installation.json"), []byte(data), 0600))
+	state, err := installation.ReadRecord(installation.Layout(cfg))
 	mustWorkspace(t, err)
-	mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "state", "installation.json"), data, 0600))
 	root := filepath.Dir(cfg.Home)
-	before := snapshotEvidenceFixture(t, root)
+	before := testfixture.SnapshotTree(t, root)
 	policy, _ := release("v4.0.0")
 	mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
 		got, status, err := tx.validate(t.Context(), policy)
@@ -57,11 +59,11 @@ func TestInstallationPublicationValidatesUnpublishedIntent(t *testing.T) {
 		}
 		return nil
 	}))
-	err = withInstallationPublication(t.Context(), cfg, policy, nil, downloadTransport(func(*http.Request) (*http.Response, error) {
+	err = withInstallationPublication(t.Context(), cfg, policy, nil, testfixture.RoundTripFunc(func(*http.Request) (*http.Response, error) {
 		t.Fatal("publication attempted to download with pending intent")
 		return nil, nil
 	}), func(*lockedInstallation) error { t.Fatal("pending state entered continuation"); return nil })
-	if !errors.Is(err, errInstallationLayout) || !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+	if !errors.Is(err, installation.ErrLayout) || !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 		t.Fatalf("unexpected result or modified intent: %v", err)
 	}
 }

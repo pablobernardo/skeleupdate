@@ -1,4 +1,4 @@
-package skeleupdate
+package install
 
 import (
 	"errors"
@@ -9,16 +9,19 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const preparationDirFlags = syscall.O_NOFOLLOW | syscall.O_DIRECTORY
+// PreparationDirFlags are the open flags for a physical directory.
+const PreparationDirFlags = syscall.O_NOFOLLOW | syscall.O_DIRECTORY
 
-var errPreparationChanged = errors.New("skeleupdate: preparation directory identity changed")
+// ErrPreparationChanged reports that a directory no longer has the expected identity.
+var ErrPreparationChanged = errors.New("skeleupdate: preparation directory identity changed")
 
 // Bound by the Darwin ACL bridge in cgo builds. Without it, fail before any
 // filesystem access rather than assuming mode bits describe effective access.
 var preparationACL func(int) error
 
-func validatePreparationEntry(path string, kind, required os.FileMode, device int32) error {
-	before, err := installationEntry(path, kind)
+// ValidatePreparationEntry opens and validates an entry without following its final component.
+func ValidatePreparationEntry(path string, kind, required os.FileMode, device int32) error {
+	before, err := Entry(path, kind)
 	if err != nil {
 		return err
 	}
@@ -32,23 +35,25 @@ func validatePreparationEntry(path string, kind, required os.FileMode, device in
 	}
 	info, err := f.Stat()
 	if err == nil && !os.SameFile(info, before) {
-		err = fmt.Errorf("%w: %q", errPreparationChanged, path)
+		err = fmt.Errorf("%w: %q", ErrPreparationChanged, path)
 	}
 	if err == nil {
-		err = checkPreparationEntry(f, info, kind, required, device)
+		err = CheckPreparationEntry(f, info, kind, required, device)
 	}
 	return errors.Join(err, f.Close())
 }
 
-func preparationDevice(info os.FileInfo) int32 { return info.Sys().(*syscall.Stat_t).Dev }
+// PreparationDevice returns the device for a Darwin file stat.
+func PreparationDevice(info os.FileInfo) int32 { return info.Sys().(*syscall.Stat_t).Dev }
 
-func checkPreparationEntry(f *os.File, info os.FileInfo, kind, required os.FileMode, device int32) error {
+// CheckPreparationEntry checks an open entry's volume, owner, mode, flags and ACL.
+func CheckPreparationEntry(f *os.File, info os.FileInfo, kind, required os.FileMode, device int32) error {
 	fd := int(f.Fd())
 	var fs unix.Statfs_t
 	if err := unix.Fstatfs(fd, &fs); err != nil {
 		return fmt.Errorf("skeleupdate: stat preparation volume for %q: %w", f.Name(), err)
 	}
-	if preparationDevice(info) != device || fs.Flags&unix.MNT_LOCAL == 0 ||
+	if PreparationDevice(info) != device || fs.Flags&unix.MNT_LOCAL == 0 ||
 		fs.Flags&(unix.MNT_IGNORE_OWNERSHIP|unix.MNT_RDONLY) != 0 ||
 		unix.ByteSliceToString(fs.Fstypename[:]) != "apfs" {
 		return fmt.Errorf("skeleupdate: preparation requires one local writable APFS volume with ownership enabled: %q: %w", f.Name(), errors.ErrUnsupported)
@@ -68,24 +73,26 @@ func checkPreparationEntry(f *os.File, info os.FileInfo, kind, required os.FileM
 	return nil
 }
 
-func samePreparationEntry(path string, want os.FileInfo) error {
+// SamePreparationEntry checks that path still names the given entry without following a symlink.
+func SamePreparationEntry(path string, want os.FileInfo) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
 	if !os.SameFile(info, want) {
-		return fmt.Errorf("%w: %q", errPreparationChanged, path)
+		return fmt.Errorf("%w: %q", ErrPreparationChanged, path)
 	}
 	return nil
 }
 
+// removePreparationDir removes a scratch directory only if it and its parent retain their identities.
 func removePreparationDir(home string, locked os.FileInfo, dir string, created os.FileInfo) error {
 	// Do not find a moved directory or touch its replacement. The trusted,
 	// stable parent and exclusion contract covers the check-to-remove interval.
-	if err := samePreparationEntry(home, locked); err != nil {
+	if err := SamePreparationEntry(home, locked); err != nil {
 		return err
 	}
-	if err := samePreparationEntry(dir, created); err != nil {
+	if err := SamePreparationEntry(dir, created); err != nil {
 		return err
 	}
 	return os.RemoveAll(dir)

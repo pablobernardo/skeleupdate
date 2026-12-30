@@ -1,4 +1,4 @@
-package skeleupdate
+package install
 
 import (
 	"bufio"
@@ -11,11 +11,12 @@ import (
 	"github.com/pablobernardo/skeleupdate/internal/archive"
 )
 
-var errPreparedExecutable = errors.New("skeleupdate: invalid prepared Darwin ARM64 executable")
+// ErrPreparedExecutable reports an incompatible or malformed prepared executable.
+var ErrPreparedExecutable = errors.New("skeleupdate: invalid prepared Darwin ARM64 executable")
 
-// Read only the fixed header and bounded load-command framing. Do not have a
+// ValidatePreparedMachO reads only the fixed header and bounded load-command framing. Do not have a
 // general Mach-O parser interpret sections, offsets or symbols from these bytes.
-func validatePreparedMachO(ctx context.Context, body io.Reader, length int64) error {
+func ValidatePreparedMachO(ctx context.Context, body io.Reader, length int64) error {
 	const (
 		headerSize       = 32
 		commandHeader    = 8
@@ -25,7 +26,7 @@ func validatePreparedMachO(ctx context.Context, body io.Reader, length int64) er
 		cpuSubtypeAll    = 0 // CPU_SUBTYPE_ARM64_ALL
 	)
 	if length < headerSize || length > archive.MaxTarBytes {
-		return errPreparedExecutable
+		return ErrPreparedExecutable
 	}
 	r := bufio.NewReader(archive.WithContext(ctx, body))
 	var raw [headerSize]byte
@@ -35,31 +36,31 @@ func validatePreparedMachO(ctx context.Context, body io.Reader, length int64) er
 	}
 	if word(raw[:]) != macho.Magic64 || word(raw[4:]) != uint32(macho.CpuArm64) ||
 		word(raw[8:]) != cpuSubtypeAll || word(raw[12:]) != uint32(macho.TypeExec) {
-		return errPreparedExecutable
+		return ErrPreparedExecutable
 	}
 	commands, remaining := int64(word(raw[16:])), int64(word(raw[20:]))
 	if remaining > length-headerSize || commands > remaining/commandHeader {
-		return errPreparedExecutable
+		return ErrPreparedExecutable
 	}
 
 	macOS := false
 	for range commands {
 		if remaining < commandHeader {
-			return errPreparedExecutable
+			return ErrPreparedExecutable
 		}
 		if _, err := io.ReadFull(r, raw[:commandHeader]); err != nil {
 			return err
 		}
 		command, size := word(raw[:]), int64(word(raw[4:]))
 		if size < commandHeader || size%8 != 0 || size > remaining {
-			return errPreparedExecutable
+			return ErrPreparedExecutable
 		}
 		remaining -= size
 		unread := size - commandHeader
 		switch command {
 		case lcBuildVersion:
 			if macOS || size < buildVersionSize {
-				return errPreparedExecutable
+				return ErrPreparedExecutable
 			}
 			const buildBody = buildVersionSize - commandHeader
 			if _, err := io.ReadFull(r, raw[:buildBody]); err != nil {
@@ -68,19 +69,19 @@ func validatePreparedMachO(ctx context.Context, body io.Reader, length int64) er
 			// Each build-tool entry consists of two uint32s. An exact
 			// length rejects truncated or ambiguously framed declarations.
 			if word(raw[:]) != platformMacOS || size != buildVersionSize+8*int64(word(raw[12:])) {
-				return errPreparedExecutable
+				return ErrPreparedExecutable
 			}
 			macOS = true
 			unread -= buildBody
 		case 0x24, 0x25, 0x2f, 0x30: // Legacy LC_VERSION_MIN_* platform declarations.
-			return errPreparedExecutable
+			return ErrPreparedExecutable
 		}
 		if _, err := r.Discard(int(unread)); err != nil {
 			return err
 		}
 	}
 	if !macOS || remaining != 0 {
-		return errPreparedExecutable
+		return ErrPreparedExecutable
 	}
 	return nil
 }

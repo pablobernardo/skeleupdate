@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func TestPreparationRejectsInheritedACL(t *testing.T) {
@@ -20,7 +22,7 @@ func TestPreparationRejectsInheritedACL(t *testing.T) {
 		t.Fatalf("set inheritable fixture ACL: %v: %s", err, out)
 	}
 	// Recreate the signed active directory under the inheritable ACE.
-	active := filepath.Join(versions, policy.release.Tag)
+	active := filepath.Join(versions, policy.Tag)
 	old := active + "-original"
 	mustWorkspace(t, os.Rename(active, old))
 	mustWorkspace(t, os.Mkdir(active, 0700))
@@ -39,7 +41,7 @@ func TestPreparationRejectsInheritedACL(t *testing.T) {
 	}
 	check := func(parentACL bool) {
 		t.Helper()
-		before := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
+		before := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 		parent, inherited := acl(versions), acl(active)
 		if (parent != "") != parentACL || inherited == "" {
 			t.Fatalf("unexpected fixture ACLs: parent %q, active %q", parent, inherited)
@@ -63,7 +65,7 @@ func TestPreparationRejectsInheritedACL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("remove inherited fixture ACL: %v: %s", err, out)
 	}
-	before := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
+	before := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	called := false
 	mustWorkspace(t, withTestScratch(t, cfg, policy, func(string) error { called = true; return nil }))
 	if !called {

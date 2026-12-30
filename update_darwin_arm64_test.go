@@ -9,18 +9,21 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func TestUpdateRefusesOccupiedHome(t *testing.T) {
 	cfg, requests := installFixture(t, "", "v1.0.0", "v2.0.0")
 	mustWorkspace(t, os.WriteFile(cfg.Home, []byte("unrelated contents"), 0600))
 	root := filepath.Dir(cfg.Home)
-	before := snapshotEvidenceFixture(t, root)
+	before := testfixture.SnapshotTree(t, root)
 	err := Update(t.Context(), cfg, "v1.0.0", "v2.0.0")
-	if !errors.Is(err, ErrUpdateUnavailable) || !errors.Is(err, errInstallationLayout) {
+	if !errors.Is(err, ErrUpdateUnavailable) || !errors.Is(err, installation.ErrLayout) {
 		t.Errorf("Update = %v; want unavailable with layout cause", err)
 	}
-	if requests.Load() != 0 || !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+	if requests.Load() != 0 || !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 		t.Fatalf("rejected Update changed state or sent HTTP: requests=%d", requests.Load())
 	}
 }
@@ -59,7 +62,7 @@ func TestUpdateAuthorization(t *testing.T) {
 	})
 	mustWorkspace(t, Update(ctx, cfg, b, c))
 	assertPublicInstallation(t, cfg.InspectConfig, c, b)
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 	mustWorkspace(t, Rollback(ctx, cfg, c, b))
 	assertPublicInstallation(t, cfg.InspectConfig, b, c)
 	if got := requests.Load(); got != 12 {

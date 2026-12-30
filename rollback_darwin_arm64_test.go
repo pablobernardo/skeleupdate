@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"aead.dev/minisign"
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 const rollbackFirst, rollbackSecond, rollbackThird = "v1.0.0", "2.0.0", "v3.0.0"
@@ -33,7 +35,7 @@ func TestRollbackExchange(t *testing.T) {
 		})
 	})
 	mustWorkspace(t, Install(ctx, cfg, rollbackSecond))
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 
 	for _, tc := range []struct{ name, from, to string }{
 		{"stale source", rollbackThird, rollbackFirst},
@@ -56,7 +58,7 @@ func TestRollbackExchange(t *testing.T) {
 		return assetName(tag, platform)
 	}
 	root := filepath.Dir(cfg.Home)
-	before := snapshotEvidenceFixture(t, root)
+	before := testfixture.SnapshotTree(t, root)
 	launcher, err := os.Lstat(cfg.Launcher)
 	mustWorkspace(t, err)
 	t.Run("exchange", func(t *testing.T) {
@@ -71,7 +73,7 @@ func TestRollbackExchange(t *testing.T) {
 	t.Run("reverse authorization", func(t *testing.T) {
 		mustWorkspace(t, Rollback(ctx, cfg, rollbackFirst, rollbackSecond))
 		assertRollbackConfirmed(t, cfg, before, rollbackSecond, rollbackFirst)
-		if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+		if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 			t.Fatal("reverse exchange did not restore the original state")
 		}
 	})
@@ -85,9 +87,9 @@ func TestRollbackConcurrentPair(t *testing.T) {
 	cfg, requests := installFixture(t, "", rollbackFirst, rollbackSecond)
 	mustWorkspace(t, Install(t.Context(), cfg, rollbackFirst))
 	mustWorkspace(t, Install(t.Context(), cfg, rollbackSecond))
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 	root := filepath.Dir(cfg.Home)
-	before := snapshotEvidenceFixture(t, root)
+	before := testfixture.SnapshotTree(t, root)
 	launcher, err := os.Lstat(cfg.Launcher)
 	mustWorkspace(t, err)
 
@@ -125,7 +127,7 @@ func TestRollbackConcurrentPair(t *testing.T) {
 	}
 	assertPublicationLocked(t, root)
 	assertPublicationLocked(t, cfg.Home)
-	if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+	if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 		t.Fatal("rollback mutated the installation before verifying both proofs")
 	}
 	samePair := func() error { return Rollback(ctx, cfg, rollbackSecond, rollbackFirst) }
@@ -147,12 +149,12 @@ func TestRollbackRejectsAmbiguousCurrent(t *testing.T) {
 	mustWorkspace(t, Install(ctx, cfg, rollbackFirst))
 	mustWorkspace(t, Install(ctx, cfg, rollbackSecond))
 	stageRollbackIntent(t, cfg, rollbackThird)
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 	assertRollbackRefused(t, cfg, ErrUpdateUnavailable, func() error {
 		return Update(ctx, cfg, rollbackSecond, rollbackThird)
 	})
-	assertRollbackRefused(t, cfg, errInstallationLayout, func() error { return Recover(ctx, cfg) })
-	assertRollbackRefused(t, cfg, errInstallationLayout, func() error {
+	assertRollbackRefused(t, cfg, installation.ErrLayout, func() error { return Recover(ctx, cfg) })
+	assertRollbackRefused(t, cfg, installation.ErrLayout, func() error {
 		return Rollback(ctx, cfg, rollbackSecond, rollbackFirst)
 	})
 }
@@ -204,8 +206,8 @@ func TestInstallRejectsRollbackIntentBeforeProof(t *testing.T) {
 						}
 						return assetName(tag, platform)
 					}
-					denyInstallNetwork(t)
-					assertRollbackRefused(t, cfg, errInstallationLayout, func() error {
+					testfixture.DenyNetwork(t)
+					assertRollbackRefused(t, cfg, installation.ErrLayout, func() error {
 						return Install(ctx, cfg, rollbackThird)
 					})
 					if len(retainedTags) != 0 {
@@ -232,7 +234,7 @@ func TestInstallAndRecoverPreserveVersionsDirectoryError(t *testing.T) {
 			if directory == "symlink" {
 				mustWorkspace(t, os.Symlink(saved, versions))
 			}
-			denyInstallNetwork(t)
+			testfixture.DenyNetwork(t)
 
 			for _, operation := range []string{"Install", "Recover"} {
 				t.Run(operation, func(t *testing.T) {
@@ -245,9 +247,9 @@ func TestInstallAndRecoverPreserveVersionsDirectoryError(t *testing.T) {
 					if directory == "missing" {
 						assertRollbackRefused(t, cfg, os.ErrNotExist, run)
 					} else {
-						assertRollbackRefused(t, cfg, errInstallationLayout, func() error {
+						assertRollbackRefused(t, cfg, installation.ErrLayout, func() error {
 							err := run()
-							want := fmt.Sprintf("%q is not a physical directory: %v", versions, errInstallationLayout)
+							want := fmt.Sprintf("%q is not a physical directory: %v", versions, installation.ErrLayout)
 							if err == nil || err.Error() != want {
 								t.Errorf("%s = %v; want %s", operation, err, want)
 							}
@@ -267,7 +269,7 @@ func TestRollbackRefusesUnverifiedPair(t *testing.T) {
 	cfg, _ := installFixture(t, "", rollbackFirst, rollbackSecond)
 	mustWorkspace(t, Install(t.Context(), cfg, rollbackFirst))
 	mustWorkspace(t, Install(t.Context(), cfg, rollbackSecond))
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 	checkRollbackEvidenceFailures(t, cfg, func(cfg InstallConfig) error {
 		return Rollback(t.Context(), cfg, rollbackSecond, rollbackFirst)
 	})
@@ -280,7 +282,7 @@ func checkRollbackEvidenceFailures(t *testing.T, cfg InstallConfig, run func(Ins
 		proof := filepath.Join(cfg.Home, "versions", rollbackFirst, preparedEvidenceDir, preparedArchive)
 		moved := filepath.Join(root, "hidden-archive")
 		mustWorkspace(t, os.Rename(proof, moved))
-		assertRollbackRefused(t, cfg, errInstallationLayout, func() error { return run(cfg) })
+		assertRollbackRefused(t, cfg, installation.ErrLayout, func() error { return run(cfg) })
 		mustWorkspace(t, os.Rename(moved, proof))
 	})
 	t.Run("altered source proof", func(t *testing.T) {
@@ -303,15 +305,15 @@ func checkRollbackEvidenceFailures(t *testing.T, cfg InstallConfig, run func(Ins
 func stageRollbackIntent(t *testing.T, cfg InstallConfig, current string) {
 	t.Helper()
 	mustWorkspace(t, withLockedInstallation(t.Context(), cfg.InspectConfig, func(tx *lockedInstallation) error {
-		record, err := readInspectionRecord(cfg.InspectConfig)
+		record, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
 		if err != nil {
 			return err
 		}
-		record.Rollback = true
+		record = record.BeginRollback()
 		if err := writeInstallationRecord(cfg.InspectConfig, cfg.Home, tx.device, record); err != nil {
 			return err
 		}
-		if current == record.Active {
+		if current == record.Active() {
 			return nil
 		}
 		link := filepath.Join(cfg.Home, "fixture-current")
@@ -325,7 +327,7 @@ func stageRollbackIntent(t *testing.T, cfg InstallConfig, current string) {
 func assertRollbackRefused(t *testing.T, cfg InstallConfig, want error, run func() error) {
 	t.Helper()
 	root := filepath.Dir(cfg.Home)
-	before := snapshotEvidenceFixture(t, root)
+	before := testfixture.SnapshotTree(t, root)
 	entries := make(map[string]os.FileInfo)
 	for _, path := range []string{cfg.Launcher, filepath.Join(cfg.Home, "current"), filepath.Join(cfg.Home, "state", installationRecordName)} {
 		info, err := os.Lstat(path)
@@ -338,7 +340,7 @@ func assertRollbackRefused(t *testing.T, cfg InstallConfig, want error, run func
 	if err := run(); !errors.Is(err, want) {
 		t.Errorf("operation = %v; want %v", err, want)
 	}
-	if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+	if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 		t.Fatal("operation changed state that must be preserved")
 	}
 	for path, info := range entries {
@@ -358,7 +360,7 @@ func assertRollbackConfirmed(t *testing.T, cfg InstallConfig, before map[string]
 	if target := filepath.Join("versions", active); err != nil || got != target {
 		t.Fatalf("current = %q, %v; want %q", got, err, target)
 	}
-	after := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
+	after := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	for _, path := range []string{current, filepath.Join(cfg.Home, "state", installationRecordName)} {
 		after[path] = before[path]
 	}

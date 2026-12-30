@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 const (
@@ -25,10 +26,6 @@ const (
 	archiveBytes = "fixture bytes"
 	assetBase    = "https://api.github.com/repos/example/project/releases/"
 )
-
-type downloadTransport func(*http.Request) (*http.Response, error)
-
-func (f downloadTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 type fixtureBody struct {
 	io.Reader
@@ -160,7 +157,7 @@ func TestDownloadFixtures(t *testing.T) {
 				ctx, stop = context.WithDeadline(ctx, deadline)
 				defer stop()
 			}
-			got, err := download(ctx, f.cfg, downloadTransport(func(req *http.Request) (*http.Response, error) {
+			got, err := download(ctx, f.cfg, testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				d, ok := req.Context().Deadline()
 				if !ok || f.early && !deadline.Equal(d) || !f.early && (d.Before(start.Add(2*time.Minute)) || d.After(time.Now().Add(2*time.Minute))) {
 					t.Errorf("unexpected deadline: %v (present %v)", d, ok)
@@ -239,7 +236,7 @@ func TestDownloadErrorBinding(t *testing.T) {
 				dir: dir, metadataStatus: http.StatusOK, artifactCount: 1, checksumCount: 1,
 			}
 			tc.modify(&f)
-			got, err := download(t.Context(), f.cfg, downloadTransport(func(req *http.Request) (*http.Response, error) {
+			got, err := download(t.Context(), f.cfg, testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				*tc.sentinel = after
 				return f.respond(t, req), nil
 			}), dir)
@@ -304,7 +301,7 @@ func (f *downloadFixture) respond(t *testing.T, req *http.Request) *http.Respons
 	f.bodies = append(f.bodies, b)
 	resp := &http.Response{StatusCode: status, ContentLength: length, Body: b}
 	if len(f.bodies) == 3 && f.cancelOnClose {
-		resp.Body = cancelOnClose{b, f.cancel}
+		resp.Body = testfixture.CancelOnClose{ReadCloser: b, Cancel: f.cancel}
 	}
 	return resp
 }
@@ -337,16 +334,6 @@ func (f *downloadFixture) checkTemporaryFile(t *testing.T) {
 			}
 		}
 	}
-}
-
-type cancelOnClose struct {
-	*fixtureBody
-	cancel context.CancelFunc
-}
-
-func (b cancelOnClose) Close() error {
-	b.cancel()
-	return b.fixtureBody.Close()
 }
 
 func TestDownloadRejectsInvalidInput(t *testing.T) {
@@ -383,7 +370,7 @@ func TestDownloadRejectsInvalidInput(t *testing.T) {
 				tc.modify(&cfg)
 			}
 			dir := t.TempDir()
-			got, err := download(ctx, cfg, downloadTransport(func(*http.Request) (*http.Response, error) {
+			got, err := download(ctx, cfg, testfixture.RoundTripFunc(func(*http.Request) (*http.Response, error) {
 				t.Fatal("invalid input made a request")
 				return nil, nil
 			}), dir)
@@ -426,7 +413,7 @@ func TestDownloadDoesNotReplayManifestRequest(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	transport := cloneLoopbackTransport(t, srv)
+	transport := testfixture.CloneLoopbackTransport(t, srv)
 	dir := t.TempDir()
 	cfg := DownloadConfig{Owner: "example", Repository: "project", Tag: downloadTag, AssetName: archiveName}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -449,7 +436,7 @@ func TestDownloadUsesHTTP1WithHTTP2EnabledTransport(t *testing.T) {
 	srv.StartTLS()
 	defer srv.Close()
 
-	transport := cloneLoopbackTransport(t, srv)
+	transport := testfixture.CloneLoopbackTransport(t, srv)
 	transport.Protocols = new(http.Protocols)
 	transport.Protocols.SetHTTP1(true)
 	transport.Protocols.SetHTTP2(true)
@@ -467,22 +454,6 @@ func TestDownloadUsesHTTP1WithHTTP2EnabledTransport(t *testing.T) {
 	if transport.DisableKeepAlives || !transport.Protocols.HTTP2() || len(protos) != 2 || protos[0] != "h2" || protos[1] != "http/1.1" {
 		t.Fatal("Download changed the input transport")
 	}
-}
-
-func cloneLoopbackTransport(t *testing.T, srv *httptest.Server) *http.Transport {
-	t.Helper()
-	transport := srv.Client().Transport.(*http.Transport).Clone()
-	t.Cleanup(transport.CloseIdleConnections)
-	// Keep the server certificate trusted and dial only the loopback listener.
-	addr := srv.Listener.Addr().(*net.TCPAddr)
-	transport.TLSClientConfig.ServerName = addr.IP.String()
-	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		if address != "api.github.com:443" {
-			return nil, fmt.Errorf("unexpected dial: %s", address)
-		}
-		return (&net.Dialer{}).DialContext(ctx, network, addr.String())
-	}
-	return transport
 }
 
 func TestCheckPreservesOriginalTag(t *testing.T) {
