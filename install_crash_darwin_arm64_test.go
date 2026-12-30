@@ -233,7 +233,7 @@ func assertCrashStaging(t *testing.T, cfg InstallConfig, boundary string) {
 			dir, err := os.Open(staging[0])
 			mustWorkspace(t, err)
 			defer dir.Close()
-			mustWorkspace(t, reauthorizePreparedVersion(t.Context(), dir, cfg.preparedPolicy().forInstallationTag(crashTarget)))
+			mustWorkspace(t, installation.ReauthorizeVersion(t.Context(), dir, cfg.preparedPolicy().ForInstallationTag(crashTarget), acquisitionErrors()))
 			if _, err := os.Lstat(filepath.Join(cfg.Home, "versions", crashTarget)); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("pending version already published: %v", err)
 			}
@@ -353,7 +353,7 @@ func TestInstallationCrashChild(t *testing.T) {
 		}
 		t.Fatalf("public Rollback returned without interruption: %v", Rollback(ctx, cfg, rollbackSecond, rollbackFirst))
 	}
-	policy := cfg.preparedPolicy().forInstallationTag(crashTarget)
+	policy := cfg.preparedPolicy().ForInstallationTag(crashTarget)
 	denyInstallNetwork(t)
 	transport := downloadTransport(func(req *http.Request) (*http.Response, error) {
 		endpoint, ok := strings.CutPrefix(req.URL.String(), "https://api.github.com/repos/example/tools/releases/")

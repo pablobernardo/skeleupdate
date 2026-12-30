@@ -35,7 +35,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 	callbackErr := errors.New("trusted callback failed")
 	for _, tc := range []struct {
 		name, comment, requests  string
-		editRelease              func(*AuthenticatedDownloadConfig)
+		editRelease              func(*installation.PreparedPolicy)
 		editExecutable           func([]byte) []byte
 		want                     error
 		wrongPin, badSignature   bool
@@ -46,26 +46,26 @@ func TestPrepareInstallationVersion(t *testing.T) {
 		{name: "callback error", want: callbackErr, requests: "MSCA"},
 		{name: "unsafe existing home", unsafe: true, want: os.ErrPermission},
 		{name: "unmanaged layout", unmanaged: true, want: installation.ErrLayout},
-		{name: "other local product policy", editRelease: func(c *AuthenticatedDownloadConfig) { c.Product = "other" }, want: ErrInvalidConfig},
+		{name: "other local product policy", editRelease: func(c *installation.PreparedPolicy) { c.ReleaseProduct = "other" }, want: ErrInvalidConfig},
 		{name: "other signed product", comment: "skeleupdate-v1 github.com/example/tools other " + tag, want: ErrAuthentication, requests: "MSC"},
 		{name: "other signed owner", comment: "skeleupdate-v1 github.com/other/tools demo " + tag, want: ErrAuthentication, requests: "MSC"},
 		{name: "other signed repository", comment: "skeleupdate-v1 github.com/example/other demo " + tag, want: ErrAuthentication, requests: "MSC"},
 		{name: "other signed tag", comment: "skeleupdate-v1 github.com/example/tools demo 3.0.0", want: ErrAuthentication, requests: "MSC"},
 		{name: "wrong pin", wrongPin: true, want: ErrAuthentication, requests: "MSC"},
 		{name: "invalid signature", badSignature: true, want: ErrAuthentication, requests: "MSC"},
-		{name: "other artifact", editRelease: func(c *AuthenticatedDownloadConfig) {
-			c.AssetName = "skelefoo_alt_v3.0.0_darwin_arm64.tar.gz"
+		{name: "other artifact", editRelease: func(c *installation.PreparedPolicy) {
+			c.ArtifactName = "skelefoo_alt_v3.0.0_darwin_arm64.tar.gz"
 		}, want: ErrInvalidConfig},
-		{name: "other platform name", editRelease: func(c *AuthenticatedDownloadConfig) {
-			c.AssetName = "skelefoo_v3.0.0_linux_arm64.tar.gz"
+		{name: "other platform name", editRelease: func(c *installation.PreparedPolicy) {
+			c.ArtifactName = "skelefoo_v3.0.0_linux_arm64.tar.gz"
 		}, want: ErrInvalidConfig},
 		{name: "tampered archive", tampered: true, want: ErrChecksumMismatch, requests: "MSCA"},
 		{name: "missing notice", missingNotice: true, want: tar.ErrHeader, requests: "MSCA"},
 		{name: "archive exceeds preparation cap by one", large: true, want: ErrDownloadTooLarge, requests: "MSC"},
-		{name: "archive exceeds preparation cap with larger caller limit", large: true, editRelease: func(c *AuthenticatedDownloadConfig) {
+		{name: "archive exceeds preparation cap with larger caller limit", large: true, editRelease: func(c *installation.PreparedPolicy) {
 			c.MaxBytes = payloadarchive.MaxCompressedBytes + 1
 		}, want: ErrDownloadTooLarge, requests: "MSC"},
-		{name: "stricter caller limit", editRelease: func(c *AuthenticatedDownloadConfig) { c.MaxBytes = 1 }, want: ErrDownloadTooLarge, requests: "MSC"},
+		{name: "stricter caller limit", editRelease: func(c *installation.PreparedPolicy) { c.MaxBytes = 1 }, want: ErrDownloadTooLarge, requests: "MSC"},
 		{name: "canceled during archive download", want: context.Canceled, requests: "MSCA"},
 		{name: "fat Mach-O", editExecutable: editPreparedTestWord(0, 0xbebafeca), want: installation.ErrPreparedExecutable, requests: "MSCA"},
 		{name: "x86-64 Mach-O", editExecutable: editPreparedTestWord(4, 0x01000007), want: installation.ErrPreparedExecutable, requests: "MSCA"},
@@ -92,18 +92,18 @@ func TestPrepareInstallationVersion(t *testing.T) {
 			before := snapshotEvidenceFixture(t, root)
 			public, private, err := minisign.GenerateEdDSAKey(nil)
 			mustWorkspace(t, err)
-			release := AuthenticatedDownloadConfig{
-				DownloadConfig: DownloadConfig{Owner: "example", Repository: "tools", Tag: tag, AssetName: expectedName},
-				Product:        "demo",
-				PublicKey:      public.String(),
+			policy := installation.PreparedPolicy{
+				Product: cfg.Product, Executable: cfg.Executable, AssetName: name,
+				Owner: "example", Repository: "tools", ReleaseProduct: "demo", PublicKey: public.String(),
+				Tag: tag, ArtifactName: expectedName,
 			}
 			if tc.wrongPin {
 				other, _, err := minisign.GenerateEdDSAKey(nil)
 				mustWorkspace(t, err)
-				release.PublicKey = other.String()
+				policy.PublicKey = other.String()
 			}
 			if tc.editRelease != nil {
-				tc.editRelease(&release)
+				tc.editRelease(&policy)
 			}
 
 			entries := skelefooEntries()
@@ -112,12 +112,12 @@ func TestPrepareInstallationVersion(t *testing.T) {
 				executable = tc.editExecutable(executable)
 			}
 			entries[0].header.Name, entries[0].body = cfg.Executable, string(executable)
-			notices := []string{"LICENSE", "LICENSE-TEMPLATES", "THIRD_PARTY_NOTICES"}
+			policy.Notices = []string{"LICENSE", "LICENSE-TEMPLATES", "THIRD_PARTY_NOTICES"}
 			if tc.missingNotice {
 				entries = entries[:len(entries)-1]
 			}
 			archive := preparedGzip(t, preparedTar(t, entries))
-			manifest := fmt.Sprintf("%x  %s\n", sha256.Sum256(archive), release.AssetName)
+			manifest := fmt.Sprintf("%x  %s\n", sha256.Sum256(archive), policy.ArtifactName)
 			signed := manifest
 			if tc.badSignature {
 				signed += "different signed bytes"
@@ -142,7 +142,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 				switch req.URL.String() {
 				case base + "tags/" + tag:
 					requests += "M"
-					body = strings.NewReader(fmt.Sprintf(`{"id":1,"tag_name":%q,"draft":false,"prerelease":false,"assets":[{"id":1,"state":"uploaded","name":%q,"size":%d},{"id":2,"state":"uploaded","name":"SHA256SUMS","size":%d},{"id":3,"state":"uploaded","name":"SHA256SUMS.minisig","size":%d}]}`, tag, release.AssetName, archiveSize, len(manifest), len(signature)))
+					body = strings.NewReader(fmt.Sprintf(`{"id":1,"tag_name":%q,"draft":false,"prerelease":false,"assets":[{"id":1,"state":"uploaded","name":%q,"size":%d},{"id":2,"state":"uploaded","name":"SHA256SUMS","size":%d},{"id":3,"state":"uploaded","name":"SHA256SUMS.minisig","size":%d}]}`, tag, policy.ArtifactName, archiveSize, len(manifest), len(signature)))
 					found, err := filepath.Glob(filepath.Join(cfg.Home, ".skeleupdate-*"))
 					if err != nil || len(found) != 1 {
 						t.Fatalf("expected one private workspace during lookup: %v, %v", found, err)
@@ -173,9 +173,8 @@ func TestPrepareInstallationVersion(t *testing.T) {
 			})
 
 			calls := 0
-			policy := preparedVersionPolicy{product: cfg.Product, executable: cfg.Executable, release: release, assetName: name, notices: notices}
 			err = withTestScratch(t, local, current, func(dir string) error {
-				payload, err := prepareInstallationVersion(ctx, dir, policy, remoteInstallationRelease(transport))
+				payload, err := installation.PrepareVersion(ctx, dir, policy, installation.RemoteRelease(transport, acquisitionErrors()), acquisitionErrors())
 				if err != nil {
 					return err
 				}
@@ -222,7 +221,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 }
 
 // Exercise the real lock, validation and scratch lifetime without publishing.
-func withTestScratch(t *testing.T, cfg InspectConfig, current preparedVersionPolicy, use func(string) error) error {
+func withTestScratch(t *testing.T, cfg InspectConfig, current installation.PreparedPolicy, use func(string) error) error {
 	t.Helper()
 	return withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) (err error) {
 		if _, _, err := tx.validate(t.Context(), current); err != nil {

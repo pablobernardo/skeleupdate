@@ -117,11 +117,11 @@ func checkInstallationDirectory(path string, f *os.File, device int32) error {
 }
 
 // validate checks both layout and evidence for normal installation.
-func (tx *lockedInstallation) validate(ctx context.Context, policy preparedVersionPolicy) (installationRecord, InstallationStatus, error) {
+func (tx *lockedInstallation) validate(ctx context.Context, policy installation.PreparedPolicy) (installationRecord, InstallationStatus, error) {
 	return tx.validateForActivation(ctx, policy, false)
 }
 
-func (tx *lockedInstallation) validateForActivation(ctx context.Context, policy preparedVersionPolicy, recovering bool) (_ installationRecord, _ InstallationStatus, err error) {
+func (tx *lockedInstallation) validateForActivation(ctx context.Context, policy installation.PreparedPolicy, recovering bool) (_ installationRecord, _ InstallationStatus, err error) {
 	record, status, versions, err := tx.validateLayout(policy)
 	if err != nil || status == Absent {
 		return record, status, err
@@ -141,10 +141,10 @@ func (tx *lockedInstallation) validateForActivation(ctx context.Context, policy 
 // validateLayout applies the physical and inspection checks without granting
 // mutation authority. The caller owns the returned descriptor when non-nil
 // and must use it only within the locked transaction.
-func (tx *lockedInstallation) validateLayout(policy preparedVersionPolicy) (_ installationRecord, _ InstallationStatus, _ *os.File, err error) {
+func (tx *lockedInstallation) validateLayout(policy installation.PreparedPolicy) (_ installationRecord, _ InstallationStatus, _ *os.File, err error) {
 	var record installationRecord
 	cfg := tx.cfg
-	if policy.product != cfg.Product || policy.executable != cfg.Executable || policy.assetName == nil {
+	if policy.Product != cfg.Product || policy.Executable != cfg.Executable || policy.AssetName == nil {
 		return record, 0, nil, ErrInvalidConfig
 	}
 	if tx.home == nil {
@@ -188,16 +188,16 @@ func (tx *lockedInstallation) validateLayout(policy preparedVersionPolicy) (_ in
 }
 
 // The only optional evidence is for an update whose pending version is absent.
-func (tx *lockedInstallation) reauthorizeVersions(ctx context.Context, versions *os.File, policy preparedVersionPolicy, record installationRecord) error {
+func (tx *lockedInstallation) reauthorizeVersions(ctx context.Context, versions *os.File, policy installation.PreparedPolicy, record installationRecord) error {
 	for _, tag := range []string{record.Active, record.Previous, record.Pending} {
 		if tag == "" {
 			continue
 		}
-		tagPolicy := policy.forInstallationTag(tag)
+		tagPolicy := policy.ForInstallationTag(tag)
 		if tag == record.Pending && record.Active != "" {
 			vacancy := requireInstallationVacancy(versions, tag)
 			if vacancy == nil {
-				if _, err := tagPolicy.archiveLimit(); err != nil {
+				if _, err := tagPolicy.ArchiveLimit(acquisitionErrors()); err != nil {
 					return err
 				}
 				continue // Inspect already required current to select Active.
@@ -206,15 +206,9 @@ func (tx *lockedInstallation) reauthorizeVersions(ctx context.Context, versions 
 				return vacancy
 			}
 		}
-		if err := reauthorizePreparedVersion(ctx, versions, tagPolicy); err != nil {
+		if err := installation.ReauthorizeVersion(ctx, versions, tagPolicy, acquisitionErrors()); err != nil {
 			return fmt.Errorf("skeleupdate: reauthorize version %q: %w", tag, err)
 		}
 	}
 	return ctx.Err()
-}
-
-func (p preparedVersionPolicy) forInstallationTag(tag string) preparedVersionPolicy {
-	p.release.Tag = tag
-	p.release.AssetName = p.assetName(tag, "darwin_arm64")
-	return p
 }

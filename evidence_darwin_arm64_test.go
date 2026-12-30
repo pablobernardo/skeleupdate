@@ -21,27 +21,35 @@ import (
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
-func evidenceFixture(t *testing.T, executable []byte) (preparedVersionPolicy, map[string][]byte) {
+// Independent on-disk fixture names; changes to the engine must not change them.
+const (
+	preparedEvidenceDir = ".skeleupdate-evidence"
+	preparedManifest    = "SHA256SUMS"
+	preparedSignature   = "SHA256SUMS.minisig"
+	preparedArchive     = "archive.tar.gz"
+)
+
+func evidenceFixture(t *testing.T, executable []byte) (installation.PreparedPolicy, map[string][]byte) {
 	t.Helper()
 	const tag = "v2.0.0"
 	name := func(tag, platform string) string { return "demo_" + tag + "_" + platform + ".tar.gz" }
 	public, private, err := minisign.GenerateEdDSAKey(nil)
 	mustWorkspace(t, err)
-	release := AuthenticatedDownloadConfig{
-		DownloadConfig: DownloadConfig{Owner: "example", Repository: "tools", Tag: tag, AssetName: name(tag, "darwin_arm64")},
-		Product:        "demo", PublicKey: public.String(),
-	}
+	policy := installation.PreparedPolicy{
+		Product: "demo", Executable: "demo", AssetName: name, Notices: []string{"LICENSE"},
+		Owner: "example", Repository: "tools", ReleaseProduct: "demo", PublicKey: public.String(),
+	}.ForInstallationTag(tag)
 	entries := skelefooEntries()[:2]
 	entries[0].header.Name, entries[0].body = "demo", string(executable)
 	entries[1].header.Name, entries[1].body = "LICENSE", "synthetic notice"
 	archive := preparedGzip(t, preparedTar(t, entries))
 	// No trailing LF, so reserialization would change the signed bytes.
-	manifest := fmt.Sprintf("%x  %s", sha256.Sum256(archive), release.AssetName)
+	manifest := fmt.Sprintf("%x  %s", sha256.Sum256(archive), policy.ArtifactName)
 	reader := minisign.NewReader(strings.NewReader(manifest))
 	_, err = io.Copy(io.Discard, reader)
 	mustWorkspace(t, err)
 	signature := reader.SignWithComments(private, "skeleupdate-v1 github.com/example/tools demo "+tag, "synthetic fixture")
-	return preparedVersionPolicy{product: "demo", executable: "demo", release: release, assetName: name, notices: []string{"LICENSE"}}, map[string][]byte{
+	return policy, map[string][]byte{
 		preparedManifest:  []byte(manifest),
 		preparedSignature: signature,
 		preparedArchive:   archive,
@@ -52,15 +60,14 @@ func TestPrepareInstallationEvidence(t *testing.T) {
 	workspace := t.TempDir()
 	mustWorkspace(t, os.Chmod(workspace, 0700))
 	policy, evidence := evidenceFixture(t, syntheticPreparedExecutable())
-	release := policy.release
 	var requests string
 	transport := downloadTransport(func(req *http.Request) (*http.Response, error) {
 		const base = "https://api.github.com/repos/example/tools/releases/"
 		var body []byte
 		switch req.URL.String() {
-		case base + "tags/" + release.Tag:
+		case base + "tags/" + policy.Tag:
 			requests += "M"
-			body = fmt.Appendf(nil, `{"id":1,"tag_name":%q,"draft":false,"prerelease":false,"assets":[{"id":1,"state":"uploaded","name":%q,"size":%d},{"id":2,"state":"uploaded","name":"SHA256SUMS","size":%d},{"id":3,"state":"uploaded","name":"SHA256SUMS.minisig","size":%d}]}`, release.Tag, release.AssetName, len(evidence[preparedArchive]), len(evidence[preparedManifest]), len(evidence[preparedSignature]))
+			body = fmt.Appendf(nil, `{"id":1,"tag_name":%q,"draft":false,"prerelease":false,"assets":[{"id":1,"state":"uploaded","name":%q,"size":%d},{"id":2,"state":"uploaded","name":"SHA256SUMS","size":%d},{"id":3,"state":"uploaded","name":"SHA256SUMS.minisig","size":%d}]}`, policy.Tag, policy.ArtifactName, len(evidence[preparedArchive]), len(evidence[preparedManifest]), len(evidence[preparedSignature]))
 		case base + "assets/3":
 			requests += "S"
 			body = evidence[preparedSignature]
@@ -75,12 +82,12 @@ func TestPrepareInstallationEvidence(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
 	})
-	version, err := prepareInstallationVersion(t.Context(), workspace, policy, remoteInstallationRelease(transport))
+	version, err := installation.PrepareVersion(t.Context(), workspace, policy, installation.RemoteRelease(transport, acquisitionErrors()), acquisitionErrors())
 	mustWorkspace(t, err)
 	if requests != "MSCA" || filepath.Dir(version) != workspace {
 		t.Fatalf("requests = %q, version = %q; want signed lookup and direct workspace child", requests, version)
 	}
-	assertPreparedNames(t, version, preparedEvidenceDir, "LICENSE", policy.executable)
+	assertPreparedNames(t, version, preparedEvidenceDir, "LICENSE", policy.Executable)
 	proof := filepath.Join(version, preparedEvidenceDir)
 	assertPreparationMode(t, version, os.ModeDir|0700)
 	assertPreparationMode(t, proof, os.ModeDir|0700)
@@ -96,7 +103,7 @@ func TestPrepareInstallationEvidence(t *testing.T) {
 	parent, err := os.Open(workspace)
 	mustWorkspace(t, err)
 	t.Cleanup(func() { mustWorkspace(t, parent.Close()) })
-	mustWorkspace(t, reauthorizePreparedVersion(t.Context(), parent, policy))
+	mustWorkspace(t, installation.ReauthorizeVersion(t.Context(), parent, policy, acquisitionErrors()))
 	if requests != "MSCA" {
 		t.Fatalf("offline reauthorization made a request: %q", requests)
 	}
@@ -117,8 +124,8 @@ func TestReauthorizePreparedVersion(t *testing.T) {
 		}
 	})
 	const proof = preparedEvidenceDir + "/"
-	modify := func(name string) func(*testing.T, string, *preparedVersionPolicy) {
-		return func(t *testing.T, dir string, _ *preparedVersionPolicy) {
+	modify := func(name string) func(*testing.T, string, *installation.PreparedPolicy) {
+		return func(t *testing.T, dir string, _ *installation.PreparedPolicy) {
 			path := filepath.Join(dir, name)
 			data, err := os.ReadFile(path)
 			mustWorkspace(t, err)
@@ -126,20 +133,20 @@ func TestReauthorizePreparedVersion(t *testing.T) {
 			mustWorkspace(t, os.WriteFile(path, data, 0600))
 		}
 	}
-	remove := func(name string) func(*testing.T, string, *preparedVersionPolicy) {
-		return func(t *testing.T, dir string, _ *preparedVersionPolicy) {
+	remove := func(name string) func(*testing.T, string, *installation.PreparedPolicy) {
+		return func(t *testing.T, dir string, _ *installation.PreparedPolicy) {
 			mustWorkspace(t, os.Remove(filepath.Join(dir, name)))
 		}
 	}
 	for _, tc := range []struct {
 		name     string
-		change   func(*testing.T, string, *preparedVersionPolicy)
+		change   func(*testing.T, string, *installation.PreparedPolicy)
 		want     error
 		badMachO bool
 	}{
 		{name: "exact version"},
 		{name: "tampered manifest", change: modify(proof + preparedManifest), want: ErrAuthentication},
-		{name: "tampered signature", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
+		{name: "tampered signature", change: func(t *testing.T, dir string, _ *installation.PreparedPolicy) {
 			// The untrusted comment is not authenticated; corrupt the packet instead.
 			path := filepath.Join(dir, proof+preparedSignature)
 			data, err := os.ReadFile(path)
@@ -154,52 +161,52 @@ func TestReauthorizePreparedVersion(t *testing.T) {
 		{name: "missing manifest", change: remove(proof + preparedManifest), want: installation.ErrLayout},
 		{name: "missing signature", change: remove(proof + preparedSignature), want: installation.ErrLayout},
 		{name: "missing notice", change: remove("LICENSE"), want: installation.ErrLayout},
-		{name: "wrong policy key", change: func(t *testing.T, _ string, p *preparedVersionPolicy) {
+		{name: "wrong policy key", change: func(t *testing.T, _ string, p *installation.PreparedPolicy) {
 			other, _, err := minisign.GenerateEdDSAKey(nil)
 			mustWorkspace(t, err)
-			p.release.PublicKey = other.String()
+			p.PublicKey = other.String()
 		}, want: ErrAuthentication},
-		{name: "wrong policy repository", change: func(_ *testing.T, _ string, p *preparedVersionPolicy) {
-			p.release.Repository = "other"
+		{name: "wrong policy repository", change: func(_ *testing.T, _ string, p *installation.PreparedPolicy) {
+			p.Repository = "other"
 		}, want: ErrAuthentication},
-		{name: "wrong policy product", change: func(_ *testing.T, _ string, p *preparedVersionPolicy) {
-			p.product, p.release.Product = "other", "other"
+		{name: "wrong policy product", change: func(_ *testing.T, _ string, p *installation.PreparedPolicy) {
+			p.Product, p.ReleaseProduct = "other", "other"
 		}, want: ErrAuthentication},
-		{name: "wrong policy tag", change: func(_ *testing.T, _ string, p *preparedVersionPolicy) {
-			p.release.Tag = "2.0.0"
-			p.release.AssetName = p.assetName(p.release.Tag, "darwin_arm64")
+		{name: "wrong policy tag", change: func(_ *testing.T, _ string, p *installation.PreparedPolicy) {
+			p.Tag = "2.0.0"
+			p.ArtifactName = p.AssetName(p.Tag, "darwin_arm64")
 		}, want: ErrAuthentication},
-		{name: "wrong policy artifact", change: func(_ *testing.T, _ string, p *preparedVersionPolicy) {
-			p.release.AssetName = "other_darwin_arm64.tar.gz"
+		{name: "wrong policy artifact", change: func(_ *testing.T, _ string, p *installation.PreparedPolicy) {
+			p.ArtifactName = "other_darwin_arm64.tar.gz"
 		}, want: ErrInvalidConfig},
 		{name: "signed but incompatible Mach-O", badMachO: true, want: installation.ErrPreparedExecutable},
-		{name: "wrong payload mode", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
+		{name: "wrong payload mode", change: func(t *testing.T, dir string, _ *installation.PreparedPolicy) {
 			mustWorkspace(t, os.Chmod(filepath.Join(dir, "demo"), 0755))
 		}, want: os.ErrPermission},
-		{name: "evidence too large for policy", change: func(_ *testing.T, _ string, p *preparedVersionPolicy) {
-			p.release.MaxBytes = 1
+		{name: "evidence too large for policy", change: func(_ *testing.T, _ string, p *installation.PreparedPolicy) {
+			p.MaxBytes = 1
 		}, want: ErrDownloadTooLarge},
-		{name: "extra payload", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
+		{name: "extra payload", change: func(t *testing.T, dir string, _ *installation.PreparedPolicy) {
 			mustWorkspace(t, os.WriteFile(filepath.Join(dir, "extra"), nil, 0600))
 		}, want: installation.ErrLayout},
-		{name: "extra evidence", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
+		{name: "extra evidence", change: func(t *testing.T, dir string, _ *installation.PreparedPolicy) {
 			mustWorkspace(t, os.WriteFile(filepath.Join(dir, proof, "extra"), nil, 0600))
 		}, want: installation.ErrLayout},
-		{name: "evidence with ACL", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
+		{name: "evidence with ACL", change: func(t *testing.T, dir string, _ *installation.PreparedPolicy) {
 			out, err := exec.Command("/bin/chmod", "+a", "group:everyone allow read", filepath.Join(dir, proof, preparedArchive)).CombinedOutput()
 			if err != nil {
 				t.Fatalf("set fixture ACL: %v: %s", err, out)
 			}
 		}, want: os.ErrPermission},
-		{name: "symlinked evidence directory", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
+		{name: "symlinked evidence directory", change: func(t *testing.T, dir string, _ *installation.PreparedPolicy) {
 			target := filepath.Join(filepath.Dir(dir), "outside")
 			mustWorkspace(t, os.Rename(filepath.Join(dir, preparedEvidenceDir), target))
 			mustWorkspace(t, os.Symlink(target, filepath.Join(dir, preparedEvidenceDir)))
 		}, want: installation.ErrLayout},
-		{name: "hardlinked evidence", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
+		{name: "hardlinked evidence", change: func(t *testing.T, dir string, _ *installation.PreparedPolicy) {
 			mustWorkspace(t, os.Link(filepath.Join(dir, proof, preparedArchive), filepath.Join(filepath.Dir(dir), "alias")))
 		}, want: os.ErrPermission},
-		{name: "hardlinked payload", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
+		{name: "hardlinked payload", change: func(t *testing.T, dir string, _ *installation.PreparedPolicy) {
 			mustWorkspace(t, os.Link(filepath.Join(dir, "demo"), filepath.Join(filepath.Dir(dir), "alias")))
 		}, want: os.ErrPermission},
 	} {
@@ -210,7 +217,7 @@ func TestReauthorizePreparedVersion(t *testing.T) {
 				executable = editPreparedTestWord(40, 2)(executable)
 			}
 			policy, evidence := evidenceFixture(t, executable)
-			name := policy.release.Tag
+			name := policy.Tag
 			dir := filepath.Join(root, name)
 			mustWorkspace(t, os.MkdirAll(filepath.Join(dir, preparedEvidenceDir), 0700))
 			mustWorkspace(t, os.WriteFile(filepath.Join(dir, "demo"), executable, 0700))
@@ -221,17 +228,17 @@ func TestReauthorizePreparedVersion(t *testing.T) {
 			if tc.change != nil {
 				tc.change(t, dir, &policy)
 			}
-			if policy.release.Tag != name {
+			if policy.Tag != name {
 				// Simulate replay in the directory for the requested tag.
 				target := filepath.Join(root, "between-tags")
 				mustWorkspace(t, os.Rename(dir, target))
-				mustWorkspace(t, os.Rename(target, filepath.Join(root, policy.release.Tag)))
+				mustWorkspace(t, os.Rename(target, filepath.Join(root, policy.Tag)))
 			}
 			before := snapshotEvidenceFixture(t, root)
 			parent, err := os.Open(root)
 			mustWorkspace(t, err)
 			t.Cleanup(func() { mustWorkspace(t, parent.Close()) })
-			if err := reauthorizePreparedVersion(t.Context(), parent, policy); !errors.Is(err, tc.want) {
+			if err := installation.ReauthorizeVersion(t.Context(), parent, policy, acquisitionErrors()); !errors.Is(err, tc.want) {
 				t.Errorf("reauthorization = %v; want %v", err, tc.want)
 			}
 			if after := snapshotEvidenceFixture(t, root); !reflect.DeepEqual(before, after) {

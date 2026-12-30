@@ -133,13 +133,7 @@ func TestInstallAndRecover(t *testing.T) {
 
 	// Stage the precise interruption between exclusive publication and the
 	// current switch, without asking the public API to expose a crash hook.
-	policy := preparedVersionPolicy{
-		product: cfg.Product, executable: cfg.Executable, assetName: cfg.AssetName, notices: cfg.Notices,
-		release: AuthenticatedDownloadConfig{
-			Product: cfg.Product, PublicKey: cfg.PublicKey,
-			DownloadConfig: DownloadConfig{Owner: cfg.Owner, Repository: cfg.Repository, MaxBytes: cfg.MaxBytes},
-		},
-	}.forInstallationTag(third)
+	policy := cfg.preparedPolicy().ForInstallationTag(third)
 	mustWorkspace(t, withInstallationPublication(t.Context(), cfg.InspectConfig, policy, nil, nil, nil))
 	pending := installationRecord{Schema: 2, Product: cfg.Product, Home: cfg.Home, Launcher: cfg.Launcher,
 		Executable: cfg.Executable, Active: second, Previous: first, Pending: third}
@@ -246,7 +240,7 @@ func TestInstallationRetirementFailureAfterConfirmation(t *testing.T) {
 	mustWorkspace(t, Install(ctx, cfg, crashOldest))
 	mustWorkspace(t, Install(ctx, cfg, crashActive))
 	root := filepath.Dir(cfg.Home)
-	policy := cfg.preparedPolicy().forInstallationTag(crashTarget)
+	policy := cfg.preparedPolicy().ForInstallationTag(crashTarget)
 	var before map[string]string
 	var pending installationRecord
 	err := withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, nil, func(tx *lockedInstallation) error {

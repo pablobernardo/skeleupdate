@@ -15,8 +15,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// PreparedPayloadNames validates the executable and notice names for extraction.
-func PreparedPayloadNames(executable string, notices []string, errs download.Errors) (map[string]bool, error) {
+// preparedPayloadNames validates the executable and notice names for extraction.
+// errs must bind the root sentinel pointers.
+func preparedPayloadNames(executable string, notices []string, errs download.Errors) (map[string]bool, error) {
 	expected := archive.PayloadNames(executable, notices)
 	if expected == nil {
 		return nil, *errs.InvalidConfig
@@ -25,12 +26,14 @@ func PreparedPayloadNames(executable string, notices []string, errs download.Err
 }
 
 // ExtractPreparedSnapshot returns exactly the verified snapshot parsed into the
-// staged files, not a second read of the mutable download path.
+// staged files, not a second read of the mutable download path. The artifact
+// must already have been authenticated, and errs must bind the root sentinel
+// pointers.
 func ExtractPreparedSnapshot(ctx context.Context, artifact download.Artifact, dir, executable string, notices []string, errs download.Errors) (_ []byte, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	expected, err := PreparedPayloadNames(executable, notices, errs)
+	expected, err := preparedPayloadNames(executable, notices, errs)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +41,7 @@ func ExtractPreparedSnapshot(ctx context.Context, artifact download.Artifact, di
 	if err != nil {
 		return nil, fmt.Errorf("snapshot preparation archive: %w", err)
 	}
-	files, err := ReadPreparedArchive(ctx, snapshot, expected, errs)
+	files, err := readPreparedArchive(ctx, snapshot, expected, errs)
 	if err != nil {
 		return nil, fmt.Errorf("read preparation archive: %w", err)
 	}
@@ -51,7 +54,7 @@ func ExtractPreparedSnapshot(ctx context.Context, artifact download.Artifact, di
 	}
 	defer func() { err = errors.Join(err, staging.Close()) }()
 	for _, file := range files {
-		if err := WritePreparedFile(ctx, int(staging.Fd()), file); err != nil {
+		if err := writePreparedFile(ctx, int(staging.Fd()), file); err != nil {
 			return nil, fmt.Errorf("stage %q: %w", file.Name, err)
 		}
 	}
@@ -102,8 +105,9 @@ func preparedArchiveSnapshot(ctx context.Context, file download.Artifact, errs d
 	return data[:n], nil
 }
 
-// ReadPreparedArchive parses a snapshot and maps archive size rejection to the download sentinel.
-func ReadPreparedArchive(ctx context.Context, data []byte, expected map[string]bool, errs download.Errors) ([]archive.File, error) {
+// readPreparedArchive parses a snapshot and maps archive size rejection to the download sentinel.
+// errs must bind the root sentinel pointers.
+func readPreparedArchive(ctx context.Context, data []byte, expected map[string]bool, errs download.Errors) ([]archive.File, error) {
 	files, err := archive.Read(ctx, data, expected)
 	if err == archive.ErrTooLarge {
 		return nil, *errs.DownloadTooLarge
@@ -111,8 +115,8 @@ func ReadPreparedArchive(ctx context.Context, data []byte, expected map[string]b
 	return files, err
 }
 
-// WritePreparedFile creates a new file under the staging directory descriptor.
-func WritePreparedFile(ctx context.Context, dir int, file archive.File) (err error) {
+// writePreparedFile creates a new file under the staging directory descriptor.
+func writePreparedFile(ctx context.Context, dir int, file archive.File) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

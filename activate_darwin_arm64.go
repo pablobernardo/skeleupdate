@@ -15,7 +15,7 @@ import (
 // activate shares the offline transition between the publication continuation
 // and recovery. The caller holds the parent and Home locks throughout. Home's
 // descriptor may still be named for the private sibling used in enrollment.
-func (tx *lockedInstallation) activate(ctx context.Context, policy preparedVersionPolicy, recovering bool) (err error) {
+func (tx *lockedInstallation) activate(ctx context.Context, policy installation.PreparedPolicy, recovering bool) (err error) {
 	record, status, err := tx.validateForActivation(ctx, policy, recovering)
 	if err != nil {
 		return err
@@ -69,7 +69,7 @@ func (tx *lockedInstallation) confirmAndRetireActivation(versions *os.File, reco
 		return err
 	}
 	if record.Previous != "" {
-		if err := retireInstallationEvidence(versions, record.Previous, tx.device); err != nil {
+		if err := installation.RetireEvidence(versions, record.Previous, tx.device); err != nil {
 			return fmt.Errorf("skeleupdate: activation confirmed; retire evidence for %q: %w", record.Previous, err)
 		}
 	}
@@ -160,42 +160,4 @@ func (tx *lockedInstallation) confirmActivation(record installationRecord) error
 		record.Previous, record.Active, record.Pending = record.Active, record.Pending, ""
 	}
 	return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record)
-}
-
-// Only the Previous authenticated by this transaction can be retired, and
-// only after the new record is synced. Do not rediscover obsolete evidence.
-func retireInstallationEvidence(versions *os.File, tag string, device int32) (err error) {
-	version, _, err := installation.OpenPreparedEntry(versions, tag, os.ModeDir, 0700, device)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, version.Close()) }()
-	proof, _, err := installation.OpenPreparedEntry(version, preparedEvidenceDir, os.ModeDir, 0700, device)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, proof.Close()) }()
-	names := []string{preparedManifest, preparedSignature, preparedArchive}
-	if err := installation.ExactPreparedEntries(proof, names...); err != nil {
-		return err
-	}
-	// Recheck all types, modes and ownership before unlinking any known file.
-	for _, name := range names {
-		f, _, err := installation.OpenPreparedEntry(proof, name, 0, 0600, device)
-		if err != nil {
-			return err
-		}
-		if err := f.Close(); err != nil {
-			return err
-		}
-	}
-	for _, name := range names {
-		if err := unix.Unlinkat(int(proof.Fd()), name, 0); err != nil {
-			return fmt.Errorf("skeleupdate: retire evidence file %q: %w", name, err)
-		}
-	}
-	if err := unix.Unlinkat(int(version.Fd()), preparedEvidenceDir, unix.AT_REMOVEDIR); err != nil {
-		return fmt.Errorf("skeleupdate: retire evidence directory for %q: %w", tag, err)
-	}
-	return version.Sync()
 }

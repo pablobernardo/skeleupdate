@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 func TestPreparationWithoutCGO(t *testing.T) {
@@ -24,7 +26,7 @@ func TestPreparationWithoutCGO(t *testing.T) {
 	if !errors.Is(err, errors.ErrUnsupported) {
 		t.Errorf("withLockedInstallation() = %v, want errors.ErrUnsupported", err)
 	}
-	if path, err := prepareInstallationVersion(t.Context(), cfg.Home, preparedVersionPolicy{}, nil); path != "" || !errors.Is(err, errors.ErrUnsupported) {
+	if path, err := installation.PrepareVersion(t.Context(), cfg.Home, installation.PreparedPolicy{}, nil, acquisitionErrors()); path != "" || !errors.Is(err, errors.ErrUnsupported) {
 		t.Errorf("prepareInstallationVersion() = %q, %v; want empty path and errors.ErrUnsupported", path, err)
 	}
 	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {

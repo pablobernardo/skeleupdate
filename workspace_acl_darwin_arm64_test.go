@@ -20,7 +20,7 @@ func TestPreparationRejectsInheritedACL(t *testing.T) {
 		t.Fatalf("set inheritable fixture ACL: %v: %s", err, out)
 	}
 	// Recreate the signed active directory under the inheritable ACE.
-	active := filepath.Join(versions, policy.release.Tag)
+	active := filepath.Join(versions, policy.Tag)
 	old := active + "-original"
 	mustWorkspace(t, os.Rename(active, old))
 	mustWorkspace(t, os.Mkdir(active, 0700))

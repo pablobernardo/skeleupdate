@@ -25,8 +25,8 @@ func CheckEvidenceSupport(ctx context.Context) error {
 	return nil
 }
 
-// ExactPreparedEntries reads the directory and rejects missing or unexpected entries.
-func ExactPreparedEntries(dir *os.File, want ...string) error {
+// exactPreparedEntries reads the directory and rejects missing or unexpected entries.
+func exactPreparedEntries(dir *os.File, want ...string) error {
 	names, err := dir.Readdirnames(len(want) + 1)
 	if err != nil && err != io.EOF {
 		return err
@@ -42,9 +42,9 @@ func ExactPreparedEntries(dir *os.File, want ...string) error {
 	return nil
 }
 
-// OpenPreparedEntry opens and validates a managed entry relative to its parent.
-func OpenPreparedEntry(parent *os.File, name string, kind, mode os.FileMode, device int32) (*os.File, os.FileInfo, error) {
-	f, info, err := OpenPreparationEntry(parent, name, kind)
+// openPreparedEntry opens and validates a managed entry relative to its parent.
+func openPreparedEntry(parent *os.File, name string, kind, mode os.FileMode, device int32) (*os.File, os.FileInfo, error) {
+	f, info, err := openPreparationEntry(parent, name, kind)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -59,11 +59,11 @@ func OpenPreparedEntry(parent *os.File, name string, kind, mode os.FileMode, dev
 	return f, info, nil
 }
 
-// OpenPreparationEntry opens a child relative to its parent descriptor.
+// openPreparationEntry opens a child relative to its parent descriptor.
 // Names are single components validated by policy or fixed constants.
 // Reject special files before opening and inspect the opened descriptor too.
 // Never resolve a child through a named parent.
-func OpenPreparationEntry(parent *os.File, name string, kind os.FileMode) (*os.File, os.FileInfo, error) {
+func openPreparationEntry(parent *os.File, name string, kind os.FileMode) (*os.File, os.FileInfo, error) {
 	pfd := int(parent.Fd())
 	flags := unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC
 	want := uint16(unix.S_IFREG)
@@ -96,21 +96,23 @@ func OpenPreparationEntry(parent *os.File, name string, kind os.FileMode) (*os.F
 	return f, info, nil
 }
 
-// ReadPreparedEntry reads a validated managed file within the given size limit.
-func ReadPreparedEntry(ctx context.Context, dir *os.File, name string, mode os.FileMode, limit int64, device int32, errs download.Errors) (_ []byte, err error) {
+// readPreparedEntry reads a validated managed file within the given size limit.
+// errs must bind the root sentinel pointers.
+func readPreparedEntry(ctx context.Context, dir *os.File, name string, mode os.FileMode, limit int64, device int32, errs download.Errors) (_ []byte, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	f, info, err := OpenPreparedEntry(dir, name, 0, mode, device)
+	f, info, err := openPreparedEntry(dir, name, 0, mode, device)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	return ReadSizedPreparation(ctx, f, info.Size(), limit, errs)
+	return readSizedPreparation(ctx, f, info.Size(), limit, errs)
 }
 
-// ReadSizedPreparation reads the expected size plus at most one byte to detect changes.
-func ReadSizedPreparation(ctx context.Context, f *os.File, size, limit int64, errs download.Errors) ([]byte, error) {
+// readSizedPreparation reads the expected size plus at most one byte to detect changes.
+// errs must bind the root sentinel pointers.
+func readSizedPreparation(ctx context.Context, f *os.File, size, limit int64, errs download.Errors) ([]byte, error) {
 	if size > limit {
 		return nil, fmt.Errorf("read prepared %q: %w", f.Name(), *errs.DownloadTooLarge)
 	}

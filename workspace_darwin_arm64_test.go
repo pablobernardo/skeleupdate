@@ -14,7 +14,7 @@ import (
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
-func workspaceFixture(t *testing.T) (InspectConfig, preparedVersionPolicy) {
+func workspaceFixture(t *testing.T) (InspectConfig, installation.PreparedPolicy) {
 	t.Helper()
 	cfg, release := publicationFixture(t)
 	state := confirmedPublicationFixture(t, cfg, release)
@@ -118,7 +118,7 @@ func TestPreparationRefusesInconsistentInstallation(t *testing.T) {
 	cfg, policy := workspaceFixture(t)
 	before := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
 	cfg.Executable = "other"
-	policy.executable = cfg.Executable
+	policy.Executable = cfg.Executable
 	if err := withTestScratch(t, cfg, policy, unexpectedWorkspace(t)); !errors.Is(err, installation.ErrLayout) {
 		t.Errorf("inconsistent layout returned %v, want layout error", err)
 	}

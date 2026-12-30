@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	acquisition "github.com/pablobernardo/skeleupdate/internal/download"
 )
 
 func TestAuthenticatedPlatformGuard(t *testing.T) {
@@ -101,18 +103,19 @@ func TestAuthenticatedDownload(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 200, ContentLength: -1, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})
-			var proof, wantProof signedReleaseManifest
-			var record *signedReleaseManifest
+			trust := acquisition.Trust{Product: cfg.Product, PublicKey: cfg.PublicKey}
+			var proof, wantProof [2]string
+			keep := func(manifest, signature string) { proof = [2]string{manifest, signature} }
 			switch tc.name {
 			case "official", "unsigned name", "replaced artifact":
-				record = &proof
-				wantProof = signedReleaseManifest{manifest: tc.manifest, signature: tc.sig}
+				trust.KeepEvidence = keep
+				wantProof = [2]string{tc.manifest, tc.sig}
 			case "replaced pair":
-				record = &proof
+				trust.KeepEvidence = keep
 			}
-			got, err := downloadAuthenticatedManifest(ctx, cfg, transport, dir, record)
+			got, err := downloadAuthenticated(ctx, cfg.DownloadConfig, trust, transport, dir)
 			if proof != wantProof {
-				t.Errorf("evidence was not recorded at authentication: got present %v, want exact bytes (present %v)", proof != (signedReleaseManifest{}), wantProof != (signedReleaseManifest{}))
+				t.Errorf("evidence was not recorded at authentication: got present %v, want exact bytes (present %v)", proof != ([2]string{}), wantProof != ([2]string{}))
 			}
 			if !errors.Is(err, tc.wantErr) || requests != tc.requests {
 				t.Fatalf("err=%v requests=%s", err, requests)

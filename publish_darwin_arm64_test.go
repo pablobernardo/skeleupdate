@@ -21,28 +21,28 @@ import (
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
-func publicationFixture(t *testing.T) (InspectConfig, func(string) (preparedVersionPolicy, http.RoundTripper)) {
+func publicationFixture(t *testing.T) (InspectConfig, func(string) (installation.PreparedPolicy, http.RoundTripper)) {
 	t.Helper()
 	root := t.TempDir()
 	cfg := InspectConfig{Product: "demo", Executable: "demo", Home: filepath.Join(root, "home"), Launcher: filepath.Join(root, "demo")}
 	public, private, err := minisign.GenerateEdDSAKey(nil)
 	mustWorkspace(t, err)
-	return cfg, func(tag string) (preparedVersionPolicy, http.RoundTripper) {
+	return cfg, func(tag string) (installation.PreparedPolicy, http.RoundTripper) {
 		name := func(tag, platform string) string { return "demo_" + tag + "_" + platform + ".tar.gz" }
-		release := AuthenticatedDownloadConfig{
-			DownloadConfig: DownloadConfig{Owner: "example", Repository: "tools", Tag: tag, AssetName: name(tag, "darwin_arm64")},
-			Product:        "demo", PublicKey: public.String(),
-		}
+		policy := installation.PreparedPolicy{
+			Product: "demo", Executable: "demo", AssetName: name, Notices: []string{"LICENSE"},
+			Owner: "example", Repository: "tools", ReleaseProduct: "demo", PublicKey: public.String(),
+		}.ForInstallationTag(tag)
 		entries := skelefooEntries()[:2]
 		entries[0].header.Name, entries[0].body = "demo", string(syntheticPreparedExecutable())+tag
 		entries[1].header.Name, entries[1].body = "LICENSE", "synthetic notice for "+tag
 		archive := preparedGzip(t, preparedTar(t, entries))
-		manifest := fmt.Sprintf("%x  %s", sha256.Sum256(archive), release.AssetName)
+		manifest := fmt.Sprintf("%x  %s", sha256.Sum256(archive), policy.ArtifactName)
 		reader := minisign.NewReader(strings.NewReader(manifest))
 		_, err := io.Copy(io.Discard, reader)
 		mustWorkspace(t, err)
 		signature := reader.SignWithComments(private, "skeleupdate-v1 github.com/example/tools demo "+tag, "synthetic fixture")
-		metadata := fmt.Appendf(nil, `{"id":1,"tag_name":%q,"draft":false,"prerelease":false,"assets":[{"id":1,"state":"uploaded","name":%q,"size":%d},{"id":2,"state":"uploaded","name":"SHA256SUMS","size":%d},{"id":3,"state":"uploaded","name":"SHA256SUMS.minisig","size":%d}]}`, tag, release.AssetName, len(archive), len(manifest), len(signature))
+		metadata := fmt.Appendf(nil, `{"id":1,"tag_name":%q,"draft":false,"prerelease":false,"assets":[{"id":1,"state":"uploaded","name":%q,"size":%d},{"id":2,"state":"uploaded","name":"SHA256SUMS","size":%d},{"id":3,"state":"uploaded","name":"SHA256SUMS.minisig","size":%d}]}`, tag, policy.ArtifactName, len(archive), len(manifest), len(signature))
 		responses := map[string][]byte{"tags/" + tag: metadata, "assets/1": archive, "assets/2": []byte(manifest), "assets/3": signature}
 		transport := downloadTransport(func(req *http.Request) (*http.Response, error) {
 			const base = "https://api.github.com/repos/example/tools/releases/"
@@ -53,12 +53,12 @@ func publicationFixture(t *testing.T) (InspectConfig, func(string) (preparedVers
 			}
 			return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
 		})
-		return preparedVersionPolicy{product: "demo", executable: "demo", release: release, assetName: name, notices: []string{"LICENSE"}}, transport
+		return policy, transport
 	}
 }
 
 // Create a confirmed layout directly, not by exercising the T3 activation path.
-func confirmedPublicationFixture(t *testing.T, cfg InspectConfig, release func(string) (preparedVersionPolicy, http.RoundTripper)) installationRecord {
+func confirmedPublicationFixture(t *testing.T, cfg InspectConfig, release func(string) (installation.PreparedPolicy, http.RoundTripper)) installationRecord {
 	t.Helper()
 	versions := filepath.Join(cfg.Home, "versions")
 	mustWorkspace(t, os.MkdirAll(versions, 0700))
@@ -67,7 +67,7 @@ func confirmedPublicationFixture(t *testing.T, cfg InspectConfig, release func(s
 		p, transport := release(tag)
 		work := t.TempDir()
 		mustWorkspace(t, os.Chmod(work, 0700))
-		stage, err := prepareInstallationVersion(t.Context(), work, p, remoteInstallationRelease(transport))
+		stage, err := installation.PrepareVersion(t.Context(), work, p, installation.RemoteRelease(transport, acquisitionErrors()), acquisitionErrors())
 		mustWorkspace(t, err)
 		mustWorkspace(t, os.Rename(stage, filepath.Join(versions, tag)))
 	}
@@ -258,7 +258,7 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 	target := filepath.Join(cfg.Home, "versions", want.Pending)
 	var foreign os.FileInfo
 	err := withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
-		return stageInstallationVersion(t.Context(), tx.home, tx.device, policy, remoteInstallationRelease(transport), func() error {
+		return stageInstallationVersion(t.Context(), tx.home, tx.device, policy, installation.RemoteRelease(transport, acquisitionErrors()), func() error {
 			if err := writeInstallationRecord(cfg, cfg.Home, tx.device, want); err != nil {
 				return err
 			}
@@ -329,54 +329,54 @@ func TestInstallationPublicationRefusesWithoutMutation(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		update bool
-		change func(*testing.T, *InspectConfig, *preparedVersionPolicy)
+		change func(*testing.T, *InspectConfig, *installation.PreparedPolicy)
 		want   error
 	}{
-		{"foreign Home", false, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
+		{"foreign Home", false, func(t *testing.T, cfg *InspectConfig, _ *installation.PreparedPolicy) {
 			mustWorkspace(t, os.Mkdir(cfg.Home, 0700))
 		}, installation.ErrLayout},
-		{"foreign launcher", false, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
+		{"foreign launcher", false, func(t *testing.T, cfg *InspectConfig, _ *installation.PreparedPolicy) {
 			mustWorkspace(t, os.WriteFile(cfg.Launcher, []byte("foreign"), 0600))
 		}, installation.ErrLayout},
-		{"unsafe Home parent", false, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
+		{"unsafe Home parent", false, func(t *testing.T, cfg *InspectConfig, _ *installation.PreparedPolicy) {
 			mustWorkspace(t, os.Chmod(filepath.Dir(cfg.Home), 0770))
 		}, os.ErrPermission},
-		{"unsafe launcher parent", false, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
+		{"unsafe launcher parent", false, func(t *testing.T, cfg *InspectConfig, _ *installation.PreparedPolicy) {
 			parent := filepath.Join(filepath.Dir(cfg.Home), "bin")
 			mustWorkspace(t, os.Mkdir(parent, 0700))
 			mustWorkspace(t, os.Chmod(parent, 0770))
 			cfg.Launcher = filepath.Join(parent, "demo")
 		}, os.ErrPermission},
-		{"symlink launcher parent", false, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
+		{"symlink launcher parent", false, func(t *testing.T, cfg *InspectConfig, _ *installation.PreparedPolicy) {
 			parent := filepath.Join(filepath.Dir(cfg.Home), "bin")
 			mustWorkspace(t, os.Symlink(filepath.Dir(cfg.Home), parent))
 			cfg.Launcher = filepath.Join(parent, "demo")
 		}, installation.ErrLayout},
-		{"occupied version", true, func(t *testing.T, cfg *InspectConfig, p *preparedVersionPolicy) {
-			mustWorkspace(t, os.Symlink("missing", filepath.Join(cfg.Home, "versions", p.release.Tag)))
+		{"occupied version", true, func(t *testing.T, cfg *InspectConfig, p *installation.PreparedPolicy) {
+			mustWorkspace(t, os.Symlink("missing", filepath.Join(cfg.Home, "versions", p.Tag)))
 		}, os.ErrExist},
-		{"not strictly newer", true, func(_ *testing.T, _ *InspectConfig, p *preparedVersionPolicy) {
-			p.release.Tag = "2.0.0+build"
-			p.release.AssetName = p.assetName(p.release.Tag, "darwin_arm64")
+		{"not strictly newer", true, func(_ *testing.T, _ *InspectConfig, p *installation.PreparedPolicy) {
+			p.Tag = "2.0.0+build"
+			p.ArtifactName = p.AssetName(p.Tag, "darwin_arm64")
 		}, ErrInvalidVersion},
-		{"prerelease", false, func(_ *testing.T, _ *InspectConfig, p *preparedVersionPolicy) {
-			p.release.Tag = "v3.0.0-rc.1"
-			p.release.AssetName = p.assetName(p.release.Tag, "darwin_arm64")
+		{"prerelease", false, func(_ *testing.T, _ *InspectConfig, p *installation.PreparedPolicy) {
+			p.Tag = "v3.0.0-rc.1"
+			p.ArtifactName = p.AssetName(p.Tag, "darwin_arm64")
 		}, ErrInvalidConfig},
-		{"wrong asset convention", false, func(_ *testing.T, _ *InspectConfig, p *preparedVersionPolicy) { p.release.AssetName = "wrong.tar.gz" }, ErrInvalidConfig},
-		{"legacy record", true, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
+		{"wrong asset convention", false, func(_ *testing.T, _ *InspectConfig, p *installation.PreparedPolicy) { p.ArtifactName = "wrong.tar.gz" }, ErrInvalidConfig},
+		{"legacy record", true, func(t *testing.T, cfg *InspectConfig, _ *installation.PreparedPolicy) {
 			mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "state", "installation.json"), []byte(`{"schema":1,"product":"demo","active":"v2.0.0"}`), 0600))
 		}, installation.ErrLayout},
-		{"tampered active", true, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
+		{"tampered active", true, func(t *testing.T, cfg *InspectConfig, _ *installation.PreparedPolicy) {
 			mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "versions", "v2.0.0", "LICENSE"), []byte("Synthetic notice for v2.0.0"), 0600))
 		}, ErrChecksumMismatch},
-		{"missing retained evidence", true, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
+		{"missing retained evidence", true, func(t *testing.T, cfg *InspectConfig, _ *installation.PreparedPolicy) {
 			mustWorkspace(t, os.Remove(filepath.Join(cfg.Home, "versions", "v1.0.0", preparedEvidenceDir, preparedArchive)))
 		}, installation.ErrLayout},
-		{"foreign retained policy", true, func(t *testing.T, _ *InspectConfig, p *preparedVersionPolicy) {
+		{"foreign retained policy", true, func(t *testing.T, _ *InspectConfig, p *installation.PreparedPolicy) {
 			public, _, err := minisign.GenerateEdDSAKey(nil)
 			mustWorkspace(t, err)
-			p.release.PublicKey = public.String()
+			p.PublicKey = public.String()
 		}, ErrAuthentication},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

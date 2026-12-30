@@ -14,7 +14,6 @@ import (
 	"syscall"
 
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
-	"github.com/pablobernardo/skeleupdate/internal/release"
 )
 
 const installationRecordLimit = 4096
@@ -85,14 +84,14 @@ func (state installationRecord) usesBoundFormat() bool {
 
 func (state installationRecord) validFor(cfg InspectConfig) bool {
 	if state.Product != cfg.Product ||
-		state.Pending != "" && (!installationTag(state.Pending) || strings.EqualFold(state.Active, state.Pending)) {
+		state.Pending != "" && (!installation.InstallationTag(state.Pending) || strings.EqualFold(state.Active, state.Pending)) {
 		return false
 	}
 
 	switch {
 	case state.Schema == 1:
 		return state.Home == "" && state.Launcher == "" && state.Executable == "" &&
-			state.Previous == "" && !state.Rollback && installationTag(state.Active)
+			state.Previous == "" && !state.Rollback && installation.InstallationTag(state.Active)
 	case state.usesBoundFormat():
 		if state.Home != cfg.Home || state.Launcher != cfg.Launcher || state.Executable != cfg.Executable {
 			return false
@@ -103,14 +102,10 @@ func (state installationRecord) validFor(cfg InspectConfig) bool {
 		if state.Active == "" {
 			return state.Pending != "" && state.Previous == ""
 		}
-		return installationTag(state.Active) && (state.Previous == "" ||
-			installationTag(state.Previous) && !strings.EqualFold(state.Previous, state.Active) &&
+		return installation.InstallationTag(state.Active) && (state.Previous == "" ||
+			installation.InstallationTag(state.Previous) && !strings.EqualFold(state.Previous, state.Active) &&
 				!strings.EqualFold(state.Previous, state.Pending))
 	default:
 		return false
 	}
-}
-
-func installationTag(tag string) bool {
-	return len(tag) <= 255 && release.FullVersion(tag) != ""
 }

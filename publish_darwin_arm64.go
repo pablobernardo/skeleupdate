@@ -19,14 +19,11 @@ import (
 // boundary only. The optional synchronous continuation runs under the same
 // exclusion, allowing later activation without an unlock/relock gap. After
 // any visible commit, an error leaves the published state for reconciliation.
-func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy preparedVersionPolicy, expected *string, transport http.RoundTripper, next func(*lockedInstallation) error) error {
+func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy installation.PreparedPolicy, expected *string, transport http.RoundTripper, next func(*lockedInstallation) error) error {
 	if err := installation.CheckEvidenceSupport(ctx); err != nil {
 		return err
 	}
-	if _, err := policy.archiveLimit(); err != nil {
-		return err
-	}
-	if _, err := policy.payloadNames(); err != nil {
+	if _, err := policy.PreparationLimit(acquisitionErrors()); err != nil {
 		return err
 	}
 	// Layout checks also run while opening Home, before the callback.
@@ -47,9 +44,9 @@ func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy 
 		}
 		switch status {
 		case Absent:
-			return tx.publishInitial(ctx, policy, remoteInstallationRelease(transport), next)
+			return tx.publishInitial(ctx, policy, installation.RemoteRelease(transport, acquisitionErrors()), next)
 		case Managed:
-			if semver.Compare(release.FullVersion(policy.release.Tag), release.FullVersion(record.Active)) <= 0 {
+			if semver.Compare(release.FullVersion(policy.Tag), release.FullVersion(record.Active)) <= 0 {
 				return fmt.Errorf("skeleupdate: update must be strictly newer than the active version: %w", ErrInvalidVersion)
 			}
 			authorized = true
@@ -70,7 +67,7 @@ func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy 
 	return err
 }
 
-func (tx *lockedInstallation) publishInitial(ctx context.Context, policy preparedVersionPolicy, acquire acquireInstallationRelease, next func(*lockedInstallation) error) (err error) {
+func (tx *lockedInstallation) publishInitial(ctx context.Context, policy installation.PreparedPolicy, acquire installation.AcquireRelease, next func(*lockedInstallation) error) (err error) {
 	home, err := newInstallationScratch(tx.homeParent, tx.device)
 	if err != nil {
 		return err
@@ -88,7 +85,7 @@ func (tx *lockedInstallation) publishInitial(ctx context.Context, policy prepare
 			return err
 		}
 	}
-	tag := policy.release.Tag
+	tag := policy.Tag
 	record := installationRecord{Schema: 2, Product: cfg.Product, Home: cfg.Home, Launcher: cfg.Launcher, Executable: cfg.Executable, Pending: tag}
 	if err := stageInstallationVersion(ctx, home.dir, tx.device, policy, acquire, nil); err != nil {
 		return err
@@ -155,9 +152,9 @@ func (tx *lockedInstallation) checkEnrollmentNames(scratch string) error {
 // after staging is synced and before the version is published.
 var observeUpdatePublication func(intentSynced bool)
 
-func (tx *lockedInstallation) publishUpdate(ctx context.Context, record installationRecord, policy preparedVersionPolicy, transport http.RoundTripper) error {
-	record.Pending = policy.release.Tag
-	return stageInstallationVersion(ctx, tx.home, tx.device, policy, remoteInstallationRelease(transport), func() error {
+func (tx *lockedInstallation) publishUpdate(ctx context.Context, record installationRecord, policy installation.PreparedPolicy, transport http.RoundTripper) error {
+	record.Pending = policy.Tag
+	return stageInstallationVersion(ctx, tx.home, tx.device, policy, installation.RemoteRelease(transport, acquisitionErrors()), func() error {
 		if observeUpdatePublication != nil {
 			observeUpdatePublication(false)
 		}
@@ -182,13 +179,13 @@ func writeInstallationRecord(cfg InspectConfig, home string, device int32, recor
 
 // Keep release acquisition and the unpublished version out of versions/ until
 // they are ready. For an update, sync the intent before exclusive publication.
-func stageInstallationVersion(ctx context.Context, home *os.File, device int32, policy preparedVersionPolicy, acquire acquireInstallationRelease, intent func() error) (err error) {
+func stageInstallationVersion(ctx context.Context, home *os.File, device int32, policy installation.PreparedPolicy, acquire installation.AcquireRelease, intent func() error) (err error) {
 	versions, err := openWritableInstallationDirectory(filepath.Join(home.Name(), "versions"), device)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, versions.Close()) }()
-	tag := policy.release.Tag
+	tag := policy.Tag
 	if err := requireInstallationVacancy(versions, tag); err != nil {
 		return err
 	}
@@ -197,10 +194,10 @@ func stageInstallationVersion(ctx context.Context, home *os.File, device int32, 
 		return err
 	}
 	defer func() { err = errors.Join(err, scratch.close()) }()
-	if _, err := prepareInstallationVersion(ctx, scratch.dir.Name(), policy, acquire); err != nil {
+	if _, err := installation.PrepareVersion(ctx, scratch.dir.Name(), policy, acquire, acquisitionErrors()); err != nil {
 		return err
 	}
-	if err := syncInstallationVersion(scratch.dir, policy, device); err != nil {
+	if err := installation.SyncPreparedVersion(scratch.dir, policy, device); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
