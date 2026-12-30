@@ -19,6 +19,11 @@ func Verify(key string, manifest, signature []byte, owner, repository, product, 
 		sig.Algorithm != minisign.HashEdDSA || !minisign.Verify(public, manifest, signature) {
 		return false
 	}
-	want := "skeleupdate-v1 github.com/" + owner + "/" + repository + " " + product + " " + tag
-	return sig.TrustedComment == want
+	return sig.TrustedComment == TrustedComment(owner, repository, product, tag)
+}
+
+// TrustedComment formats the skeleupdate-v1 comment without validating or
+// normalizing any of the supplied fields.
+func TrustedComment(owner, repository, product, tag string) string {
+	return "skeleupdate-v1 github.com/" + owner + "/" + repository + " " + product + " " + tag
 }

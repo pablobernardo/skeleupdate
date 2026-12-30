@@ -15,6 +15,13 @@ const (
 func TestParseChecksums(t *testing.T) {
 	other := fixtureDigest + "  other archive.tar.gz"
 	boundary := fixtureDigest + "  " + strings.Repeat("a", 4096-66)
+	var oversized strings.Builder
+	for i := 0; i < 16; i++ {
+		oversized.WriteString(boundary[:len(boundary)-1])
+		oversized.WriteByte('b' + byte(i))
+		oversized.WriteByte('\n')
+	}
+	oversized.WriteString(fixtureLine)
 	for _, tc := range []struct {
 		name, text string
 		want       ChecksumProblem
@@ -26,6 +33,8 @@ func TestParseChecksums(t *testing.T) {
 		{"record beyond limit", fixtureLine + "\n" + boundary + "a", ChecksumInvalid, 2},
 		{"missing", other, ChecksumMissing, 0},
 		{"empty manifest", "", ChecksumMissing, 0},
+		{"unrelated reserved names", fixtureLine + "\n" + fixtureDigest + "  SHA256SUMS\n" + fixtureDigest + "  SHA256SUMS.minisig", ChecksumOK, 0},
+		{"no parser-wide byte limit", oversized.String(), ChecksumOK, 0},
 		{"case-sensitive name", fixtureDigest + "  " + strings.ToUpper(fixtureName), ChecksumMissing, 0},
 		{"duplicate requested entry", fixtureLine + "\n" + fixtureLine, ChecksumDuplicate, 2},
 		{"duplicate unrelated entry", other + "\n" + fixtureLine + "\n" + other, ChecksumDuplicate, 3},
