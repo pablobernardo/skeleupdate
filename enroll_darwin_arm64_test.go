@@ -19,7 +19,7 @@ func TestEnrollLocalOffline(t *testing.T) {
 	const older, tag, newer = "v0.9.0", "1.0.0", "v2.0.0"
 	cfg, bodies := installReleaseFixture(t, "", tag, older, newer)
 	directory := writeLocalRelease(t, cfg, tag, bodies, 1)
-	requests := serveInstallReleases(t, bodies)
+	requests := testfixture.ServeInstallReleases(t, bodies)
 	original := testfixture.SnapshotTree(t, directory)
 
 	mustWorkspace(t, EnrollLocal(t.Context(), cfg, tag, directory))
@@ -76,7 +76,7 @@ func TestEnrollLocalRejects(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			directory := writeLocalRelease(t, cfg, tag, bodies, 1)
-			requests := serveInstallReleases(t, bodies)
+			requests := testfixture.ServeInstallReleases(t, bodies)
 			name, requestedTag, status := tc.material, tag, Absent
 			if name == "" {
 				name = cfg.AssetName(tag, "darwin_arm64")
@@ -107,7 +107,7 @@ func TestEnrollLocalRejects(t *testing.T) {
 			case "cancel before acquisition":
 				cfg.AssetName = func(tag, platform string) string {
 					cancel()
-					return installAssetName(tag, platform)
+					return testfixture.InstallAssetName(tag, platform)
 				}
 			case "prerelease tag":
 				requestedTag += "-rc.1"

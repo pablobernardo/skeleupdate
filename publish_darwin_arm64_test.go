@@ -27,9 +27,8 @@ func publicationFixture(t *testing.T) (InspectConfig, func(string) (installation
 	public, private, err := minisign.GenerateEdDSAKey(nil)
 	mustWorkspace(t, err)
 	return cfg, func(tag string) (installation.PreparedPolicy, http.RoundTripper) {
-		name := func(tag, platform string) string { return "demo_" + tag + "_" + platform + ".tar.gz" }
 		policy := installation.PreparedPolicy{
-			Product: "demo", Executable: "demo", AssetName: name, Notices: []string{"LICENSE"},
+			Product: "demo", Executable: "demo", AssetName: testfixture.InstallAssetName, Notices: []string{"LICENSE"},
 			Owner: "example", Repository: "tools", ReleaseProduct: "demo", PublicKey: public.String(),
 		}.ForInstallationTag(tag)
 		responses := make(map[string][]byte)

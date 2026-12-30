@@ -44,3 +44,8 @@ func AddSignedRelease(t *testing.T, bodies map[string][]byte, private minisign.P
 		bodies[fmt.Sprintf("assets/%d", base+j)] = body
 	}
 }
+
+// InstallAssetName names the demo archive in the synthetic release.
+func InstallAssetName(tag, platform string) string {
+	return "demo_" + tag + "_" + platform + ".tar.gz"
+}

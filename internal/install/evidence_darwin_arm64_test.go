@@ -45,13 +45,12 @@ var (
 func evidenceFixture(t *testing.T, executable []byte) (PreparedPolicy, map[string][]byte) {
 	t.Helper()
 	const tag = "v2.0.0"
-	name := func(tag, platform string) string { return "demo_" + tag + "_" + platform + ".tar.gz" }
 	public, private, err := minisign.GenerateEdDSAKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	policy := PreparedPolicy{
-		Product: "demo", Executable: "demo", AssetName: name, Notices: []string{"LICENSE"},
+		Product: "demo", Executable: "demo", AssetName: testfixture.InstallAssetName, Notices: []string{"LICENSE"},
 		Owner: "example", Repository: "tools", ReleaseProduct: "demo", PublicKey: public.String(),
 	}.ForInstallationTag(tag)
 	entries := testfixture.SkeleFooEntries()[:2]

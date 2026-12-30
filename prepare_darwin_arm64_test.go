@@ -167,7 +167,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 				}
 				response := &http.Response{StatusCode: http.StatusOK, ContentLength: -1, Body: io.NopCloser(body)}
 				if tc.want == context.Canceled && strings.HasSuffix(requests, "A") {
-					response.Body = cancelOnClose{&fixtureBody{Reader: body}, cancel}
+					response.Body = testfixture.CancelOnClose{ReadCloser: response.Body, Cancel: cancel}
 				}
 				return response, nil
 			})

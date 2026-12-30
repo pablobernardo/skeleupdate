@@ -4,8 +4,6 @@ package skeleupdate
 
 import (
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -138,7 +136,7 @@ func TestInstallAndRecover(t *testing.T) {
 	assertPendingPublication(t, cfg.InspectConfig, pending)
 	before := testfixture.SnapshotTree(t, root)
 
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 	mustWorkspace(t, Recover(t.Context(), cfg))
 	assertActivationConfirmed(t, cfg.InspectConfig, pending, before, false)
 	assertInstalled(t, cfg, third, second)
@@ -197,7 +195,7 @@ func TestRecoverRefusesCancellationWithAlteredPrevious(t *testing.T) {
 	cfg, requests := installFixture(t, "", first, second)
 	mustWorkspace(t, Install(t.Context(), cfg, first))
 	mustWorkspace(t, Install(t.Context(), cfg, second))
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 	mustWorkspace(t, withLockedInstallation(t.Context(), cfg.InspectConfig, func(tx *lockedInstallation) error {
 		record, err := readInspectionRecord(cfg.InspectConfig)
 		if err != nil {
@@ -266,7 +264,7 @@ func TestInstallationRetirementFailureAfterConfirmation(t *testing.T) {
 	assertActivationConfirmed(t, cfg.InspectConfig, pending, before, false)
 	assertInstalled(t, cfg, crashTarget, crashActive)
 	confirmed := testfixture.SnapshotTree(t, root)
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 	for attempt := 1; attempt <= 2; attempt++ {
 		mustWorkspace(t, Recover(ctx, cfg))
 		if !reflect.DeepEqual(confirmed, testfixture.SnapshotTree(t, root)) || requests.Load() != 12 {
@@ -303,24 +301,10 @@ func assertInstalled(t *testing.T, cfg InstallConfig, active, previous string) {
 	}
 }
 
-func denyInstallNetwork(t *testing.T) {
-	t.Helper()
-	original := http.DefaultTransport
-	http.DefaultTransport = testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		t.Errorf("unexpected offline request: %s", req.URL)
-		return nil, errors.New("test disallows network access")
-	})
-	t.Cleanup(func() { http.DefaultTransport = original })
-}
-
 func installFixture(t *testing.T, defect string, tags ...string) (InstallConfig, *atomic.Int32) {
 	t.Helper()
 	cfg, bodies := installReleaseFixture(t, defect, tags...)
-	return cfg, serveInstallReleases(t, bodies)
-}
-
-func installAssetName(tag, platform string) string {
-	return "demo_" + tag + "_" + platform + ".tar.gz"
+	return cfg, testfixture.ServeInstallReleases(t, bodies)
 }
 
 func installReleaseFixture(t *testing.T, defect string, tags ...string) (InstallConfig, map[string][]byte) {
@@ -333,32 +317,11 @@ func installReleaseFixture(t *testing.T, defect string, tags ...string) (Install
 			Product: "demo", Executable: "demo", Home: filepath.Join(root, "home"), Launcher: filepath.Join(root, "demo"),
 		},
 		Owner: "example", Repository: "tools", PublicKey: public.String(), Notices: []string{"LICENSE"},
-		AssetName: installAssetName,
+		AssetName: testfixture.InstallAssetName,
 	}
 	bodies := make(map[string][]byte)
 	for i, tag := range tags {
 		testfixture.AddSignedRelease(t, bodies, private, i, tag, cfg.AssetName(tag, "darwin_arm64"), cfg.Executable, defect)
 	}
 	return cfg, bodies
-}
-
-func serveInstallReleases(t *testing.T, bodies map[string][]byte) *atomic.Int32 {
-	t.Helper()
-	var requests atomic.Int32
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
-		endpoint, ok := strings.CutPrefix(r.URL.Path, "/repos/example/tools/releases/")
-		body, exists := bodies[endpoint]
-		if !ok || !exists {
-			t.Errorf("unexpected request: %s", r.URL.Path)
-			http.NotFound(w, r)
-			return
-		}
-		_, _ = w.Write(body)
-	}))
-	t.Cleanup(srv.Close)
-	original := http.DefaultTransport
-	http.DefaultTransport = testfixture.CloneLoopbackTransport(t, srv)
-	t.Cleanup(func() { http.DefaultTransport = original })
-	return &requests
 }

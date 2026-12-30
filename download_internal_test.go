@@ -301,7 +301,7 @@ func (f *downloadFixture) respond(t *testing.T, req *http.Request) *http.Respons
 	f.bodies = append(f.bodies, b)
 	resp := &http.Response{StatusCode: status, ContentLength: length, Body: b}
 	if len(f.bodies) == 3 && f.cancelOnClose {
-		resp.Body = cancelOnClose{b, f.cancel}
+		resp.Body = testfixture.CancelOnClose{ReadCloser: b, Cancel: f.cancel}
 	}
 	return resp
 }
@@ -334,16 +334,6 @@ func (f *downloadFixture) checkTemporaryFile(t *testing.T) {
 			}
 		}
 	}
-}
-
-type cancelOnClose struct {
-	*fixtureBody
-	cancel context.CancelFunc
-}
-
-func (b cancelOnClose) Close() error {
-	b.cancel()
-	return b.fixtureBody.Close()
 }
 
 func TestDownloadRejectsInvalidInput(t *testing.T) {

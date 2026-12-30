@@ -25,7 +25,7 @@ func TestEnrollLocalContention(t *testing.T) {
 			cfg, bodies := installReleaseFixture(t, "", first, second)
 			origin := writeLocalRelease(t, cfg, first, bodies, 1)
 			other := writeLocalRelease(t, cfg, second, bodies, 4)
-			requests := serveInstallReleases(t, bodies)
+			requests := testfixture.ServeInstallReleases(t, bodies)
 			root := filepath.Dir(cfg.Home)
 			ready, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			finish := sync.OnceFunc(func() { close(resume); <-done })
@@ -89,7 +89,7 @@ func TestEnrollLocalRefusesHistoricalInstallation(t *testing.T) {
 	const historical, target = "v1.0.0", "v2.0.0"
 	cfg, bodies := installReleaseFixture(t, "", target)
 	origin := writeLocalRelease(t, cfg, target, bodies, 1)
-	requests := serveInstallReleases(t, bodies)
+	requests := testfixture.ServeInstallReleases(t, bodies)
 	version := filepath.Join(cfg.Home, "versions", historical)
 	state := filepath.Join(cfg.Home, "state")
 	mustWorkspace(t, os.MkdirAll(version, 0700))
@@ -122,7 +122,7 @@ func TestEnrollLocalCrashLifecycle(t *testing.T) {
 	cfg, bodies := installReleaseFixture(t, "", first, next)
 	origin := writeLocalRelease(t, cfg, first, bodies, 1)
 	original := testfixture.SnapshotTree(t, origin)
-	requests := serveInstallReleases(t, bodies)
+	requests := testfixture.ServeInstallReleases(t, bodies)
 	root := filepath.Dir(cfg.Home)
 	kill := startInstallationCrashChild(t, "enroll_published", crashChildFixture{
 		Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey, LocalDirectory: origin,

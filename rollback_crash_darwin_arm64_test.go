@@ -28,7 +28,7 @@ func TestRollbackCrashRecovery(t *testing.T) {
 			mustWorkspace(t, Install(ctx, cfg, rollbackSecond))
 			root := filepath.Dir(cfg.Home)
 			mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "user-data"), []byte("synthetic user data"), 0600))
-			denyInstallNetwork(t)
+			testfixture.DenyNetwork(t)
 
 			before := testfixture.SnapshotTree(t, root)
 			currentPath := filepath.Join(cfg.Home, "current")

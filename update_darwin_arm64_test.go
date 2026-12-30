@@ -62,7 +62,7 @@ func TestUpdateAuthorization(t *testing.T) {
 	})
 	mustWorkspace(t, Update(ctx, cfg, b, c))
 	assertPublicInstallation(t, cfg.InspectConfig, c, b)
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 	mustWorkspace(t, Rollback(ctx, cfg, c, b))
 	assertPublicInstallation(t, cfg.InspectConfig, b, c)
 	if got := requests.Load(); got != 12 {

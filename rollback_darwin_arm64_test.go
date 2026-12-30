@@ -35,7 +35,7 @@ func TestRollbackExchange(t *testing.T) {
 		})
 	})
 	mustWorkspace(t, Install(ctx, cfg, rollbackSecond))
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 
 	for _, tc := range []struct{ name, from, to string }{
 		{"stale source", rollbackThird, rollbackFirst},
@@ -87,7 +87,7 @@ func TestRollbackConcurrentPair(t *testing.T) {
 	cfg, requests := installFixture(t, "", rollbackFirst, rollbackSecond)
 	mustWorkspace(t, Install(t.Context(), cfg, rollbackFirst))
 	mustWorkspace(t, Install(t.Context(), cfg, rollbackSecond))
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 	root := filepath.Dir(cfg.Home)
 	before := testfixture.SnapshotTree(t, root)
 	launcher, err := os.Lstat(cfg.Launcher)
@@ -149,7 +149,7 @@ func TestRollbackRejectsAmbiguousCurrent(t *testing.T) {
 	mustWorkspace(t, Install(ctx, cfg, rollbackFirst))
 	mustWorkspace(t, Install(ctx, cfg, rollbackSecond))
 	stageRollbackIntent(t, cfg, rollbackThird)
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 	assertRollbackRefused(t, cfg, ErrUpdateUnavailable, func() error {
 		return Update(ctx, cfg, rollbackSecond, rollbackThird)
 	})
@@ -206,7 +206,7 @@ func TestInstallRejectsRollbackIntentBeforeProof(t *testing.T) {
 						}
 						return assetName(tag, platform)
 					}
-					denyInstallNetwork(t)
+					testfixture.DenyNetwork(t)
 					assertRollbackRefused(t, cfg, installation.ErrLayout, func() error {
 						return Install(ctx, cfg, rollbackThird)
 					})
@@ -234,7 +234,7 @@ func TestInstallAndRecoverPreserveVersionsDirectoryError(t *testing.T) {
 			if directory == "symlink" {
 				mustWorkspace(t, os.Symlink(saved, versions))
 			}
-			denyInstallNetwork(t)
+			testfixture.DenyNetwork(t)
 
 			for _, operation := range []string{"Install", "Recover"} {
 				t.Run(operation, func(t *testing.T) {
@@ -269,7 +269,7 @@ func TestRollbackRefusesUnverifiedPair(t *testing.T) {
 	cfg, _ := installFixture(t, "", rollbackFirst, rollbackSecond)
 	mustWorkspace(t, Install(t.Context(), cfg, rollbackFirst))
 	mustWorkspace(t, Install(t.Context(), cfg, rollbackSecond))
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 	checkRollbackEvidenceFailures(t, cfg, func(cfg InstallConfig) error {
 		return Rollback(t.Context(), cfg, rollbackSecond, rollbackFirst)
 	})

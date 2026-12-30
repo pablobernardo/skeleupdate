@@ -54,7 +54,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, bodies := installReleaseFixture(t, "", crashOldest, crashActive, crashTarget)
-			requests := serveInstallReleases(t, bodies)
+			requests := testfixture.ServeInstallReleases(t, bodies)
 			transport := http.DefaultTransport
 			root := filepath.Dir(cfg.Home)
 			mustWorkspace(t, os.WriteFile(filepath.Join(root, "shared"), []byte("shared data"), 0600))
@@ -135,7 +135,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 			}
 			assertCrashStaging(t, cfg, tc.boundary)
 
-			denyInstallNetwork(t)
+			testfixture.DenyNetwork(t)
 			if earlyUpdate || tc.name == "initial_published" || tc.name == "update_published" {
 				// Check each inode independently: both public calls try the parent
 				// lock first, so their errors alone cannot prove the Home lock.
@@ -319,11 +319,11 @@ func TestInstallationCrashChild(t *testing.T) {
 	var fixture crashChildFixture
 	mustWorkspace(t, json.NewDecoder(os.Stdin).Decode(&fixture))
 	cfg := InstallConfig{InspectConfig: fixture.Layout, Owner: "example", Repository: "tools",
-		PublicKey: fixture.PublicKey, AssetName: installAssetName, Notices: []string{"LICENSE"}}
+		PublicKey: fixture.PublicKey, AssetName: testfixture.InstallAssetName, Notices: []string{"LICENSE"}}
 	ctx := t.Context()
 	switch boundary {
 	case "enroll_published":
-		requests := serveInstallReleases(t, nil)
+		requests := testfixture.ServeInstallReleases(t, nil)
 		cfg = atInitialEnrollmentPublication(cfg, func() {
 			if got := requests.Load(); got != 0 {
 				t.Fatalf("child made %d HTTP requests during offline enrollment", got)
@@ -332,7 +332,7 @@ func TestInstallationCrashChild(t *testing.T) {
 		})
 		t.Fatalf("public EnrollLocal returned without interruption: %v", EnrollLocal(ctx, cfg, crashTarget, fixture.LocalDirectory))
 	case "update_staged", "update_intent":
-		requests := serveInstallReleases(t, fixture.Releases)
+		requests := testfixture.ServeInstallReleases(t, fixture.Releases)
 		observeUpdatePublication = func(intentSynced bool) {
 			if intentSynced == (boundary == "update_intent") {
 				if got := requests.Load(); got != 4 {
@@ -346,7 +346,7 @@ func TestInstallationCrashChild(t *testing.T) {
 		}
 		t.Fatalf("public Install returned without interruption: %v", Install(ctx, cfg, crashTarget))
 	case "rollback_intent", "rollback_switched":
-		denyInstallNetwork(t)
+		testfixture.DenyNetwork(t)
 		observeRollback = func(currentSwitched bool) {
 			if currentSwitched == (boundary == "rollback_switched") {
 				stop()
@@ -355,7 +355,7 @@ func TestInstallationCrashChild(t *testing.T) {
 		t.Fatalf("public Rollback returned without interruption: %v", Rollback(ctx, cfg, rollbackSecond, rollbackFirst))
 	}
 	policy := cfg.preparedPolicy().ForInstallationTag(crashTarget)
-	denyInstallNetwork(t)
+	testfixture.DenyNetwork(t)
 	transport := testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		endpoint, ok := strings.CutPrefix(req.URL.String(), "https://api.github.com/repos/example/tools/releases/")
 		body, exists := fixture.Releases[endpoint]
