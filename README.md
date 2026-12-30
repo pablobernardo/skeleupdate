@@ -26,10 +26,10 @@ Your application controls configuration, trust, approval and data compatibility.
 ## Install
 
 Use Go 1.27.5 or later. Check [GitHub Releases](https://github.com/pablobernardo/skeleupdate/releases)
-for published versions. To pin v0.6.0:
+for published versions. To pin v0.6.1:
 
 ```sh
-go get github.com/pablobernardo/skeleupdate@v0.6.0
+go get github.com/pablobernardo/skeleupdate@v0.6.1
 ```
 
 ## Choose an operation
@@ -490,6 +490,7 @@ will be whichever version was active when C was installed. Older payloads
 that are not the registered previous version are not rollback targets.
 
 A missing or stale confirmed pair matches `ErrRollbackUnavailable`.
+Leave exported error variables unchanged and use `errors.Is` to check them.
 Other errors, including invalid configuration, a contradictory layout and
 failed evidence verification, are not approval to retry or change the
 requested tags. When inspection reports `RecoveryRequired`, use Recover.

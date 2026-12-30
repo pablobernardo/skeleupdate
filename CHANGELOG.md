@@ -1,12 +1,17 @@
 # Changelog
 
-## Unreleased
+## v0.6.1
 
 - `Rollback` now rejects a mismatched version pair even if the caller has
   reassigned `ErrRollbackUnavailable` to `nil`. In v0.6.0, that configuration
   could switch the recorded pair and return success. The installation now
   remains unchanged and `Rollback` returns a non-nil error. Leave exported
   error variables unchanged and use `errors.Is` to check them.
+
+- The [installation engine](docs/architecture.md#installation-transaction-boundary)
+  now keeps validation, publication and activation under one transaction
+  with simpler internal contracts. Public APIs, dependencies, supported
+  platforms and installation records are unchanged.
 
 ## v0.6.0
 

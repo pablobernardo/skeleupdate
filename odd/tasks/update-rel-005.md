@@ -13,11 +13,10 @@ revision from an independent Go consumer with and without cgo before tagging.
 ## Tasks
 
 - [x] T1 S1 — Reconcile the guide, examples, security boundaries and task index.
-- [ ] T2 S2 — Validate the integrated candidate before publication.
+- [x] T2 S2 — Validate the integrated candidate before publication.
 
 ## Log
 
 The [operation guide](../../README.md#choose-an-operation) separates
-discovery from consent and authenticated installation. Package extraction
-remains separate in [#24](https://github.com/pablobernardo/skeleupdate/issues/24)
-until SkeleFoo demonstrates installation, update and rollback.
+discovery from consent and authenticated installation. The [v0.6.0 release](https://github.com/pablobernardo/skeleupdate/releases/tag/v0.6.0)
+preceded the separate [package extraction](https://github.com/pablobernardo/skeleupdate/issues/24).
