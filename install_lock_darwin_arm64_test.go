@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"syscall"
 	"testing"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 func TestInstallationPublicationContention(t *testing.T) {
@@ -61,7 +63,7 @@ func TestInstallationPublicationValidatesUnpublishedIntent(t *testing.T) {
 		t.Fatal("publication attempted to download with pending intent")
 		return nil, nil
 	}), func(*lockedInstallation) error { t.Fatal("pending state entered continuation"); return nil })
-	if !errors.Is(err, errInstallationLayout) || !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+	if !errors.Is(err, installation.ErrLayout) || !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
 		t.Fatalf("unexpected result or modified intent: %v", err)
 	}
 }

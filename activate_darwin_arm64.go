@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"golang.org/x/sys/unix"
 )
 
@@ -24,7 +25,7 @@ func (tx *lockedInstallation) activate(ctx context.Context, policy preparedVersi
 		return nil
 	case RecoveryRequired:
 	default:
-		return errInstallationLayout
+		return installation.ErrLayout
 	}
 	if record.Rollback {
 		return tx.recoverRollback(record)
@@ -43,7 +44,7 @@ func (tx *lockedInstallation) activate(ctx context.Context, policy preparedVersi
 	defer func() { err = errors.Join(err, versions.Close()) }()
 	if vacancy := requireInstallationVacancy(versions, record.Pending); vacancy == nil {
 		if !recovering {
-			return errInstallationLayout
+			return installation.ErrLayout
 		}
 		// The validator requires current to select Active when Pending is
 		// absent. Cancel only the intent, never adopt or delete staging.
@@ -92,7 +93,7 @@ func (tx *lockedInstallation) activateInitialLauncher(recovering bool) error {
 			return fmt.Errorf("skeleupdate: read existing launcher: %w", readErr)
 		}
 		if string(buf[:n]) != target {
-			return errInstallationLayout
+			return installation.ErrLayout
 		}
 		err = nil
 	}
@@ -117,7 +118,7 @@ func (tx *lockedInstallation) recoverRollback(record installationRecord) error {
 	case filepath.Join("versions", record.Previous):
 		return tx.confirmActivation(record)
 	default:
-		return errInstallationLayout
+		return installation.ErrLayout
 	}
 }
 
@@ -135,7 +136,7 @@ func (tx *lockedInstallation) switchInstallationCurrent(record installationRecor
 		return nil
 	}
 	if current != filepath.Join("versions", record.Active) {
-		return errInstallationLayout
+		return installation.ErrLayout
 	}
 	fd := int(tx.home.Fd())
 	tmp := ".current-" + rand.Text()

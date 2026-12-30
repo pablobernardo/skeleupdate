@@ -150,10 +150,10 @@ func TestReauthorizePreparedVersion(t *testing.T) {
 		{name: "tampered archive", change: modify(proof + preparedArchive), want: ErrChecksumMismatch},
 		{name: "tampered executable", change: modify("demo"), want: ErrChecksumMismatch},
 		{name: "tampered notice", change: modify("LICENSE"), want: ErrChecksumMismatch},
-		{name: "missing archive", change: remove(proof + preparedArchive), want: errInstallationLayout},
-		{name: "missing manifest", change: remove(proof + preparedManifest), want: errInstallationLayout},
-		{name: "missing signature", change: remove(proof + preparedSignature), want: errInstallationLayout},
-		{name: "missing notice", change: remove("LICENSE"), want: errInstallationLayout},
+		{name: "missing archive", change: remove(proof + preparedArchive), want: installation.ErrLayout},
+		{name: "missing manifest", change: remove(proof + preparedManifest), want: installation.ErrLayout},
+		{name: "missing signature", change: remove(proof + preparedSignature), want: installation.ErrLayout},
+		{name: "missing notice", change: remove("LICENSE"), want: installation.ErrLayout},
 		{name: "wrong policy key", change: func(t *testing.T, _ string, p *preparedVersionPolicy) {
 			other, _, err := minisign.GenerateEdDSAKey(nil)
 			mustWorkspace(t, err)
@@ -181,10 +181,10 @@ func TestReauthorizePreparedVersion(t *testing.T) {
 		}, want: ErrDownloadTooLarge},
 		{name: "extra payload", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
 			mustWorkspace(t, os.WriteFile(filepath.Join(dir, "extra"), nil, 0600))
-		}, want: errInstallationLayout},
+		}, want: installation.ErrLayout},
 		{name: "extra evidence", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
 			mustWorkspace(t, os.WriteFile(filepath.Join(dir, proof, "extra"), nil, 0600))
-		}, want: errInstallationLayout},
+		}, want: installation.ErrLayout},
 		{name: "evidence with ACL", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
 			out, err := exec.Command("/bin/chmod", "+a", "group:everyone allow read", filepath.Join(dir, proof, preparedArchive)).CombinedOutput()
 			if err != nil {
@@ -195,7 +195,7 @@ func TestReauthorizePreparedVersion(t *testing.T) {
 			target := filepath.Join(filepath.Dir(dir), "outside")
 			mustWorkspace(t, os.Rename(filepath.Join(dir, preparedEvidenceDir), target))
 			mustWorkspace(t, os.Symlink(target, filepath.Join(dir, preparedEvidenceDir)))
-		}, want: errInstallationLayout},
+		}, want: installation.ErrLayout},
 		{name: "hardlinked evidence", change: func(t *testing.T, dir string, _ *preparedVersionPolicy) {
 			mustWorkspace(t, os.Link(filepath.Join(dir, proof, preparedArchive), filepath.Join(filepath.Dir(dir), "alias")))
 		}, want: os.ErrPermission},

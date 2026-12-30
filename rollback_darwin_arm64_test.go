@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"aead.dev/minisign"
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 const rollbackFirst, rollbackSecond, rollbackThird = "v1.0.0", "2.0.0", "v3.0.0"
@@ -151,8 +152,8 @@ func TestRollbackRejectsAmbiguousCurrent(t *testing.T) {
 	assertRollbackRefused(t, cfg, ErrUpdateUnavailable, func() error {
 		return Update(ctx, cfg, rollbackSecond, rollbackThird)
 	})
-	assertRollbackRefused(t, cfg, errInstallationLayout, func() error { return Recover(ctx, cfg) })
-	assertRollbackRefused(t, cfg, errInstallationLayout, func() error {
+	assertRollbackRefused(t, cfg, installation.ErrLayout, func() error { return Recover(ctx, cfg) })
+	assertRollbackRefused(t, cfg, installation.ErrLayout, func() error {
 		return Rollback(ctx, cfg, rollbackSecond, rollbackFirst)
 	})
 }
@@ -205,7 +206,7 @@ func TestInstallRejectsRollbackIntentBeforeProof(t *testing.T) {
 						return assetName(tag, platform)
 					}
 					denyInstallNetwork(t)
-					assertRollbackRefused(t, cfg, errInstallationLayout, func() error {
+					assertRollbackRefused(t, cfg, installation.ErrLayout, func() error {
 						return Install(ctx, cfg, rollbackThird)
 					})
 					if len(retainedTags) != 0 {
@@ -245,9 +246,9 @@ func TestInstallAndRecoverPreserveVersionsDirectoryError(t *testing.T) {
 					if directory == "missing" {
 						assertRollbackRefused(t, cfg, os.ErrNotExist, run)
 					} else {
-						assertRollbackRefused(t, cfg, errInstallationLayout, func() error {
+						assertRollbackRefused(t, cfg, installation.ErrLayout, func() error {
 							err := run()
-							want := fmt.Sprintf("%q is not a physical directory: %v", versions, errInstallationLayout)
+							want := fmt.Sprintf("%q is not a physical directory: %v", versions, installation.ErrLayout)
 							if err == nil || err.Error() != want {
 								t.Errorf("%s = %v; want %s", operation, err, want)
 							}
@@ -280,7 +281,7 @@ func checkRollbackEvidenceFailures(t *testing.T, cfg InstallConfig, run func(Ins
 		proof := filepath.Join(cfg.Home, "versions", rollbackFirst, preparedEvidenceDir, preparedArchive)
 		moved := filepath.Join(root, "hidden-archive")
 		mustWorkspace(t, os.Rename(proof, moved))
-		assertRollbackRefused(t, cfg, errInstallationLayout, func() error { return run(cfg) })
+		assertRollbackRefused(t, cfg, installation.ErrLayout, func() error { return run(cfg) })
 		mustWorkspace(t, os.Rename(moved, proof))
 	})
 	t.Run("altered source proof", func(t *testing.T) {

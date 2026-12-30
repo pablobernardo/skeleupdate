@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 	"golang.org/x/sys/unix"
@@ -60,10 +61,10 @@ func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy 
 			}
 			return nil
 		default:
-			return errInstallationLayout
+			return installation.ErrLayout
 		}
 	})
-	if expected != nil && !authorized && errors.Is(err, errInstallationLayout) {
+	if expected != nil && !authorized && errors.Is(err, installation.ErrLayout) {
 		return errors.Join(ErrUpdateUnavailable, err)
 	}
 	return err
@@ -107,7 +108,7 @@ func (tx *lockedInstallation) publishInitial(ctx context.Context, policy prepare
 	if err := requireInstallationVacancy(tx.launcherParent, filepath.Base(cfg.Launcher)); err != nil {
 		return err
 	}
-	if err := samePreparationEntry(home.dir.Name(), home.created); err != nil {
+	if err := installation.SamePreparationEntry(home.dir.Name(), home.created); err != nil {
 		return err
 	}
 	if err := publishInstallationEntry(tx.homeParent, filepath.Base(home.dir.Name()), tx.homeParent, filepath.Base(cfg.Home)); err != nil {
@@ -264,7 +265,7 @@ func newInstallationScratch(parent *os.File, device int32) (*installationScratch
 	}
 	dir, err := openWritableInstallationDirectory(path, device)
 	if err != nil {
-		return nil, errors.Join(err, removePreparationDir(parent.Name(), info, path, created))
+		return nil, errors.Join(err, installation.RemovePreparationDir(parent.Name(), info, path, created))
 	}
 	scratch := &installationScratch{parent: parent, dir: dir, parentInfo: info, created: created}
 	opened, err := dir.Stat()
@@ -272,7 +273,7 @@ func newInstallationScratch(parent *os.File, device int32) (*installationScratch
 		return nil, errors.Join(err, scratch.close())
 	}
 	if !os.SameFile(opened, created) {
-		return nil, errors.Join(errPreparationChanged, dir.Close())
+		return nil, errors.Join(installation.ErrPreparationChanged, dir.Close())
 	}
 	if opened.Mode().Perm() != 0700 {
 		return nil, errors.Join(os.ErrPermission, scratch.close())
@@ -283,7 +284,7 @@ func newInstallationScratch(parent *os.File, device int32) (*installationScratch
 func (s *installationScratch) close() error {
 	var err error
 	if !s.published {
-		err = removePreparationDir(s.parent.Name(), s.parentInfo, s.dir.Name(), s.created)
+		err = installation.RemovePreparationDir(s.parent.Name(), s.parentInfo, s.dir.Name(), s.created)
 		if err == nil {
 			err = s.parent.Sync()
 		}

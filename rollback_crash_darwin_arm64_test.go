@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"syscall"
 	"testing"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 func TestRollbackCrashRecovery(t *testing.T) {
@@ -75,7 +77,7 @@ func TestRollbackCrashRecovery(t *testing.T) {
 				t.Fatal("child termination changed the paused state")
 			}
 
-			assertRollbackRefused(t, cfg, errInstallationLayout, func() error { return Install(ctx, cfg, rollbackThird) })
+			assertRollbackRefused(t, cfg, installation.ErrLayout, func() error { return Install(ctx, cfg, rollbackThird) })
 			assertRollbackRefused(t, cfg, ErrRollbackUnavailable, func() error {
 				return Rollback(ctx, cfg, rollbackSecond, rollbackFirst)
 			})

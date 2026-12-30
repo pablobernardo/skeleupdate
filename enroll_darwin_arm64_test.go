@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"strconv"
 	"testing"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 func TestEnrollLocalOffline(t *testing.T) {
@@ -58,7 +60,7 @@ func TestEnrollLocalRejects(t *testing.T) {
 		{"tampered manifest", preparedManifest, ErrAuthentication},
 		{"tampered archive", "", ErrChecksumMismatch},
 		{"oversized archive", "", ErrDownloadTooLarge},
-		{"symlink archive", "", errInstallationLayout},
+		{"symlink archive", "", installation.ErrLayout},
 		{"substituted archive from another signed release", "", ErrChecksumMismatch},
 		{"wrong repository identity", "", ErrAuthentication},
 		{"wrong product identity", "", ErrAuthentication},

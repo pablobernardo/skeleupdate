@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 const activationTag = "v3.0.0"
@@ -70,15 +72,15 @@ func TestInstallationActivationReconciliation(t *testing.T) {
 		{name: "initial before launcher", initial: true, recovering: true},
 		{name: "initial after launcher", initial: true, recovering: true, boundary: "launcher"},
 		{name: "continuation rejects existing exact launcher", initial: true, boundary: "launcher", want: os.ErrExist},
-		{name: "foreign launcher", initial: true, recovering: true, boundary: "foreign launcher", want: errInstallationLayout},
+		{name: "foreign launcher", initial: true, recovering: true, boundary: "foreign launcher", want: installation.ErrLayout},
 		{name: "update before publication", recovering: true, boundary: "absent"},
-		{name: "continuation cannot cancel pending", boundary: "absent", want: errInstallationLayout},
+		{name: "continuation cannot cancel pending", boundary: "absent", want: installation.ErrLayout},
 		{name: "update before switch", recovering: true},
 		{name: "update after switch", recovering: true, boundary: "switched"},
 		{name: "confirmed with obsolete evidence left behind", recovering: true, boundary: "confirmed"},
 		{name: "confirmed requires valid evidence", recovering: true, boundary: "tampered confirmed", want: ErrChecksumMismatch},
 		{name: "pending requires valid evidence", recovering: true, boundary: "tampered pending", want: ErrChecksumMismatch},
-		{name: "ambiguous obsolete evidence", recovering: true, boundary: "extra evidence", want: errInstallationLayout},
+		{name: "ambiguous obsolete evidence", recovering: true, boundary: "extra evidence", want: installation.ErrLayout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, release := publicationFixture(t)

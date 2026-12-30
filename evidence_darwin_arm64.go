@@ -91,7 +91,7 @@ func prepareInstallationVersion(ctx context.Context, workspace string, policy pr
 	if _, err := policy.payloadNames(); err != nil {
 		return "", err
 	}
-	parent, err := os.OpenFile(workspace, preparationDirFlags, 0)
+	parent, err := os.OpenFile(workspace, installation.PreparationDirFlags, 0)
 	if err != nil {
 		return "", err
 	}
@@ -100,8 +100,8 @@ func prepareInstallationVersion(ctx context.Context, workspace string, policy pr
 	if err != nil {
 		return "", err
 	}
-	device := preparationDevice(info)
-	if err := checkPreparationEntry(parent, info, os.ModeDir, 0700, device); err != nil {
+	device := installation.PreparationDevice(info)
+	if err := installation.CheckPreparationEntry(parent, info, os.ModeDir, 0700, device); err != nil {
 		return "", err
 	}
 	if info.Mode().Perm() != 0700 {
@@ -181,8 +181,8 @@ func reauthorizePreparedVersion(ctx context.Context, parent *os.File, policy pre
 	if err != nil {
 		return err
 	}
-	device := preparationDevice(info)
-	if err := checkPreparationEntry(parent, info, os.ModeDir, 0500, device); err != nil {
+	device := installation.PreparationDevice(info)
+	if err := installation.CheckPreparationEntry(parent, info, os.ModeDir, 0500, device); err != nil {
 		return err
 	}
 	version, _, err := openPreparedEntry(parent, policy.release.Tag, os.ModeDir, 0700, device)
@@ -248,7 +248,7 @@ func checkEvidenceSupport(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if preparationACL == nil || os.Geteuid() == 0 || os.Geteuid() != os.Getuid() || os.Getegid() != os.Getgid() {
+	if !installation.PreparationACLAvailable() || os.Geteuid() == 0 || os.Geteuid() != os.Getuid() || os.Getegid() != os.Getgid() {
 		return errors.ErrUnsupported
 	}
 	return nil
@@ -260,11 +260,11 @@ func exactPreparedEntries(dir *os.File, want ...string) error {
 		return err
 	}
 	if len(names) != len(want) {
-		return fmt.Errorf("unexpected entries in %q: %w", dir.Name(), errInstallationLayout)
+		return fmt.Errorf("unexpected entries in %q: %w", dir.Name(), installation.ErrLayout)
 	}
 	for _, name := range names {
 		if !slices.Contains(want, name) {
-			return fmt.Errorf("unexpected entry %q in %q: %w", name, dir.Name(), errInstallationLayout)
+			return fmt.Errorf("unexpected entry %q in %q: %w", name, dir.Name(), installation.ErrLayout)
 		}
 	}
 	return nil
@@ -278,7 +278,7 @@ func openPreparedEntry(parent *os.File, name string, kind, mode os.FileMode, dev
 	if info.Mode().Perm() != mode || kind == 0 && info.Sys().(*syscall.Stat_t).Nlink != 1 {
 		err = fmt.Errorf("unsafe mode or link count for %q: %w", name, os.ErrPermission)
 	} else {
-		err = checkPreparationEntry(f, info, kind, mode, device)
+		err = installation.CheckPreparationEntry(f, info, kind, mode, device)
 	}
 	if err != nil {
 		return nil, nil, errors.Join(err, f.Close())
@@ -302,7 +302,7 @@ func openPreparationEntry(parent *os.File, name string, kind os.FileMode) (*os.F
 		return nil, nil, fmt.Errorf("stat prepared %q: %w", name, err)
 	}
 	if before.Mode&unix.S_IFMT != want {
-		return nil, nil, fmt.Errorf("unexpected type for %q: %w", name, errInstallationLayout)
+		return nil, nil, fmt.Errorf("unexpected type for %q: %w", name, installation.ErrLayout)
 	}
 	fd, err := unix.Openat(pfd, name, flags, 0)
 	if err != nil {
@@ -313,7 +313,7 @@ func openPreparationEntry(parent *os.File, name string, kind os.FileMode) (*os.F
 	if err == nil {
 		stat := info.Sys().(*syscall.Stat_t)
 		if stat.Dev != before.Dev || stat.Ino != before.Ino || stat.Mode&unix.S_IFMT != want {
-			err = fmt.Errorf("%w: %q", errPreparationChanged, name)
+			err = fmt.Errorf("%w: %q", installation.ErrPreparationChanged, name)
 		}
 	}
 	if err != nil {

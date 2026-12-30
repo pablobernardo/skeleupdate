@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 const (
@@ -37,7 +39,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 		active, previous  string // After recovery.
 		wantErr           error
 	}{
-		{"initial_private", "initial_private", true, false, Absent, "", "", "", "", errInstallationLayout},
+		{"initial_private", "initial_private", true, false, Absent, "", "", "", "", installation.ErrLayout},
 		{"initial_published", "published", true, false, RecoveryRequired, crashTarget, crashTarget, crashTarget, "", nil},
 		{"initial_launcher", "initial_launcher", true, true, RecoveryRequired, crashTarget, crashTarget, crashTarget, "", nil},
 		{"update_staged", "update_staged", false, true, Managed, "", crashActive, crashActive, crashOldest, nil},
@@ -46,8 +48,8 @@ func TestInstallationCrashRecovery(t *testing.T) {
 		{"update_published", "published", false, true, RecoveryRequired, crashTarget, crashActive, crashTarget, crashActive, nil},
 		{"update_switched", "update_switched", false, true, RecoveryRequired, crashTarget, crashTarget, crashTarget, crashActive, nil},
 		{"update_confirmed", "update_confirmed", false, true, Managed, "", crashTarget, crashTarget, crashActive, nil},
-		{"foreign_launcher", "published", true, false, RecoveryRequired, crashTarget, crashTarget, "", "", errInstallationLayout},
-		{"missing_evidence", "published", false, true, RecoveryRequired, crashTarget, crashActive, "", "", errInstallationLayout},
+		{"foreign_launcher", "published", true, false, RecoveryRequired, crashTarget, crashTarget, "", "", installation.ErrLayout},
+		{"missing_evidence", "published", false, true, RecoveryRequired, crashTarget, crashActive, "", "", installation.ErrLayout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, bodies := installReleaseFixture(t, "", crashOldest, crashActive, crashTarget)

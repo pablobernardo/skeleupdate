@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"aead.dev/minisign"
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 func publicationFixture(t *testing.T) (InspectConfig, func(string) (preparedVersionPolicy, http.RoundTripper)) {
@@ -333,10 +334,10 @@ func TestInstallationPublicationRefusesWithoutMutation(t *testing.T) {
 	}{
 		{"foreign Home", false, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
 			mustWorkspace(t, os.Mkdir(cfg.Home, 0700))
-		}, errInstallationLayout},
+		}, installation.ErrLayout},
 		{"foreign launcher", false, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
 			mustWorkspace(t, os.WriteFile(cfg.Launcher, []byte("foreign"), 0600))
-		}, errInstallationLayout},
+		}, installation.ErrLayout},
 		{"unsafe Home parent", false, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
 			mustWorkspace(t, os.Chmod(filepath.Dir(cfg.Home), 0770))
 		}, os.ErrPermission},
@@ -350,7 +351,7 @@ func TestInstallationPublicationRefusesWithoutMutation(t *testing.T) {
 			parent := filepath.Join(filepath.Dir(cfg.Home), "bin")
 			mustWorkspace(t, os.Symlink(filepath.Dir(cfg.Home), parent))
 			cfg.Launcher = filepath.Join(parent, "demo")
-		}, errInstallationLayout},
+		}, installation.ErrLayout},
 		{"occupied version", true, func(t *testing.T, cfg *InspectConfig, p *preparedVersionPolicy) {
 			mustWorkspace(t, os.Symlink("missing", filepath.Join(cfg.Home, "versions", p.release.Tag)))
 		}, os.ErrExist},
@@ -365,13 +366,13 @@ func TestInstallationPublicationRefusesWithoutMutation(t *testing.T) {
 		{"wrong asset convention", false, func(_ *testing.T, _ *InspectConfig, p *preparedVersionPolicy) { p.release.AssetName = "wrong.tar.gz" }, ErrInvalidConfig},
 		{"legacy record", true, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
 			mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "state", "installation.json"), []byte(`{"schema":1,"product":"demo","active":"v2.0.0"}`), 0600))
-		}, errInstallationLayout},
+		}, installation.ErrLayout},
 		{"tampered active", true, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
 			mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "versions", "v2.0.0", "LICENSE"), []byte("Synthetic notice for v2.0.0"), 0600))
 		}, ErrChecksumMismatch},
 		{"missing retained evidence", true, func(t *testing.T, cfg *InspectConfig, _ *preparedVersionPolicy) {
 			mustWorkspace(t, os.Remove(filepath.Join(cfg.Home, "versions", "v1.0.0", preparedEvidenceDir, preparedArchive)))
-		}, errInstallationLayout},
+		}, installation.ErrLayout},
 		{"foreign retained policy", true, func(t *testing.T, _ *InspectConfig, p *preparedVersionPolicy) {
 			public, _, err := minisign.GenerateEdDSAKey(nil)
 			mustWorkspace(t, err)

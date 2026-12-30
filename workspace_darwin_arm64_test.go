@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 func workspaceFixture(t *testing.T) (InspectConfig, preparedVersionPolicy) {
@@ -117,7 +119,7 @@ func TestPreparationRefusesInconsistentInstallation(t *testing.T) {
 	before := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
 	cfg.Executable = "other"
 	policy.executable = cfg.Executable
-	if err := withTestScratch(t, cfg, policy, unexpectedWorkspace(t)); !errors.Is(err, errInstallationLayout) {
+	if err := withTestScratch(t, cfg, policy, unexpectedWorkspace(t)); !errors.Is(err, installation.ErrLayout) {
 		t.Errorf("inconsistent layout returned %v, want layout error", err)
 	}
 	cfg.Executable = "demo"
@@ -140,7 +142,7 @@ func TestPreparationDoesNotDeleteReplacement(t *testing.T) {
 		mustWorkspace(t, os.Mkdir(dir, 0700))
 		return errors.Join(callbackErr, os.WriteFile(filepath.Join(dir, "keep"), []byte("replacement"), 0600))
 	})
-	if !errors.Is(err, callbackErr) || !errors.Is(err, errPreparationChanged) {
+	if !errors.Is(err, callbackErr) || !errors.Is(err, installation.ErrPreparationChanged) {
 		t.Errorf("want both callback and cleanup errors, got %v", err)
 	}
 	if replacement == "" {

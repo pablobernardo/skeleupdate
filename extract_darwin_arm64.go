@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/pablobernardo/skeleupdate/internal/archive"
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"golang.org/x/sys/unix"
 )
 
@@ -45,7 +46,7 @@ func extractPreparedSnapshot(ctx context.Context, artifact AuthenticatedArtifact
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	staging, err := os.OpenFile(dir, preparationDirFlags, 0)
+	staging, err := os.OpenFile(dir, installation.PreparationDirFlags, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +66,7 @@ func preparedArchiveSnapshot(ctx context.Context, file DownloadedArtifact) (_ []
 	if file.Size > maxPreparedArchive {
 		return nil, ErrDownloadTooLarge
 	}
-	before, err := installationEntry(file.Path, 0)
+	before, err := installation.Entry(file.Path, 0)
 	if err != nil {
 		return nil, err
 	}

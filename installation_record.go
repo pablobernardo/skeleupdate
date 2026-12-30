@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"github.com/pablobernardo/skeleupdate/internal/release"
 )
 
@@ -35,7 +36,7 @@ type installationRecord struct {
 func readInstallationRecord(cfg InspectConfig) (installationRecord, error) {
 	state, err := readInspectionRecord(cfg)
 	if err == nil && state.Schema != 1 {
-		return installationRecord{}, errInstallationLayout
+		return installationRecord{}, installation.ErrLayout
 	}
 	return state, err
 }
@@ -43,11 +44,11 @@ func readInstallationRecord(cfg InspectConfig) (installationRecord, error) {
 func readInspectionRecord(cfg InspectConfig) (installationRecord, error) {
 	var state installationRecord
 	dir := filepath.Join(cfg.Home, "state")
-	if _, err := installationEntry(dir, os.ModeDir); err != nil {
+	if _, err := installation.Entry(dir, os.ModeDir); err != nil {
 		return state, err
 	}
 	path := filepath.Join(dir, "installation.json")
-	info, err := installationEntry(path, 0)
+	info, err := installation.Entry(path, 0)
 	if err != nil {
 		return state, err
 	}
@@ -68,12 +69,12 @@ func readInspectionRecord(cfg InspectConfig) (installationRecord, error) {
 		return state, err
 	}
 	if len(data) > installationRecordLimit || json.Unmarshal(data, &state) != nil || !state.validFor(cfg) {
-		return state, errInstallationLayout
+		return state, installation.ErrLayout
 	}
 	// Reject alternative spellings, unknown or duplicate keys, and null fields.
 	canonical, _ := json.Marshal(state) // All fields have scalar JSON types.
 	if !bytes.Equal(data, canonical) {
-		return state, errInstallationLayout
+		return state, installation.ErrLayout
 	}
 	return state, nil
 }

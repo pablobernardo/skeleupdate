@@ -8,15 +8,15 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-)
 
-var errInstallationLayout = errors.New("skeleupdate: inconsistent installation layout")
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
+)
 
 func init() { inspectInstallation = inspectLocalInstallation }
 
 func inspectLocalInstallation(cfg InspectConfig) (InstallationInfo, bool, error) {
 	status, record, err := classifyInstallation(cfg)
-	if err == errInstallationLayout {
+	if err == installation.ErrLayout {
 		return InstallationInfo{Status: Inconsistent}, false, nil
 	}
 	if err != nil {
@@ -70,7 +70,7 @@ func classifyInstallation(cfg InspectConfig) (InstallationStatus, installationRe
 		return 0, empty, err
 	}
 	current := filepath.Join(cfg.Home, "current")
-	if _, err := installationEntry(current, os.ModeSymlink); err != nil {
+	if _, err := installation.Entry(current, os.ModeSymlink); err != nil {
 		return 0, empty, err
 	}
 	target, err := os.Readlink(current)
@@ -84,7 +84,7 @@ func classifyInstallation(cfg InspectConfig) (InstallationStatus, installationRe
 		return Inconsistent, empty, nil
 	}
 	versions := filepath.Join(cfg.Home, "versions")
-	if _, err := installationEntry(versions, os.ModeDir); err != nil {
+	if _, err := installation.Entry(versions, os.ModeDir); err != nil {
 		return 0, empty, err
 	}
 	for _, tag := range []string{state.Active, state.Previous} {
@@ -125,7 +125,7 @@ func inspectLocation(path string, home os.FileInfo) (os.FileInfo, error) {
 			return nil, err
 		}
 		if insideHome && !info.IsDir() {
-			return nil, errInstallationLayout
+			return nil, installation.ErrLayout
 		}
 		linked := info.Mode()&os.ModeSymlink != 0
 		if linked {
@@ -211,7 +211,7 @@ func inspectLinkedParent(parent, link string, home os.FileInfo) (string, bool, e
 			continue
 		}
 		if homeRoot != "" {
-			return "", false, errInstallationLayout
+			return "", false, installation.ErrLayout
 		}
 		if links == maxLinks {
 			return "", false, &os.PathError{Op: "inspect parent", Path: path, Err: syscall.ELOOP}
@@ -229,14 +229,6 @@ func inspectLinkedParent(parent, link string, home os.FileInfo) (string, bool, e
 	return parent, homeRoot != "", nil
 }
 
-func installationEntry(path string, kind os.FileMode) (os.FileInfo, error) {
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) || err == nil && info.Mode().Type() != kind {
-		return nil, errInstallationLayout
-	}
-	return info, err
-}
-
 func inspectVersion(versions, tag, executable string, allowAbsent bool) error {
 	dir := filepath.Join(versions, tag)
 	info, err := os.Lstat(dir)
@@ -244,17 +236,17 @@ func inspectVersion(versions, tag, executable string, allowAbsent bool) error {
 		if allowAbsent {
 			return nil
 		}
-		return errInstallationLayout
+		return installation.ErrLayout
 	}
 	if err != nil {
 		return err
 	}
 	if !info.IsDir() {
-		return errInstallationLayout
+		return installation.ErrLayout
 	}
-	info, err = installationEntry(filepath.Join(dir, executable), 0)
+	info, err = installation.Entry(filepath.Join(dir, executable), 0)
 	if err == nil && info.Mode().Perm()&0111 == 0 {
-		return errInstallationLayout
+		return installation.ErrLayout
 	}
 	return err
 }

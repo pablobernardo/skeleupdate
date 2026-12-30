@@ -44,7 +44,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 		{name: "stages signed version", requests: "MSCA"},
 		{name: "callback error", want: callbackErr, requests: "MSCA"},
 		{name: "unsafe existing home", unsafe: true, want: os.ErrPermission},
-		{name: "unmanaged layout", unmanaged: true, want: errInstallationLayout},
+		{name: "unmanaged layout", unmanaged: true, want: installation.ErrLayout},
 		{name: "other local product policy", editRelease: func(c *AuthenticatedDownloadConfig) { c.Product = "other" }, want: ErrInvalidConfig},
 		{name: "other signed product", comment: "skeleupdate-v1 github.com/example/tools other " + tag, want: ErrAuthentication, requests: "MSC"},
 		{name: "other signed owner", comment: "skeleupdate-v1 github.com/other/tools demo " + tag, want: ErrAuthentication, requests: "MSC"},

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/pablobernardo/skeleupdate/internal/authenticity"
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"github.com/pablobernardo/skeleupdate/internal/release"
 )
 
@@ -47,7 +48,7 @@ func localInstallationRelease(directory string) acquireInstallationRelease {
 	return func(ctx context.Context, cfg AuthenticatedDownloadConfig, workspace string) (_ AuthenticatedArtifact, _ signedReleaseManifest, err error) {
 		var artifact AuthenticatedArtifact
 		var proof signedReleaseManifest
-		source, err := os.OpenFile(directory, preparationDirFlags, 0)
+		source, err := os.OpenFile(directory, installation.PreparationDirFlags, 0)
 		if err != nil {
 			return artifact, proof, err
 		}

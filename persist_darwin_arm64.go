@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"golang.org/x/sys/unix"
 )
 
@@ -17,7 +18,7 @@ const installationRecordName = "installation.json"
 // if the parent sync fails; the next operation must inspect the visible state.
 func persistInstallationRecord(cfg InspectConfig, dir *os.File, record installationRecord) (err error) {
 	if record.Schema != 2 || !record.validFor(cfg) {
-		return errInstallationLayout
+		return installation.ErrLayout
 	}
 	data, err := json.Marshal(record)
 	if err != nil {
@@ -37,7 +38,7 @@ func persistInstallationRecord(cfg InspectConfig, dir *os.File, record installat
 	closed, renamed := false, false
 	defer func() {
 		if !renamed {
-			cleanupErr := samePreparationEntry(tmp.Name(), created)
+			cleanupErr := installation.SamePreparationEntry(tmp.Name(), created)
 			if cleanupErr == nil {
 				cleanupErr = os.Remove(tmp.Name())
 			}

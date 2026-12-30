@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 func TestUpdateRefusesOccupiedHome(t *testing.T) {
@@ -17,7 +19,7 @@ func TestUpdateRefusesOccupiedHome(t *testing.T) {
 	root := filepath.Dir(cfg.Home)
 	before := snapshotEvidenceFixture(t, root)
 	err := Update(t.Context(), cfg, "v1.0.0", "v2.0.0")
-	if !errors.Is(err, ErrUpdateUnavailable) || !errors.Is(err, errInstallationLayout) {
+	if !errors.Is(err, ErrUpdateUnavailable) || !errors.Is(err, installation.ErrLayout) {
 		t.Errorf("Update = %v; want unavailable with layout cause", err)
 	}
 	if requests.Load() != 0 || !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
