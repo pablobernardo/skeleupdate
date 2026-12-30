@@ -158,16 +158,7 @@ func (t Transaction) Validate(ctx context.Context, policy PreparedPolicy, recove
 	return tx.validate(ctx, policy, recovering, "", "", nil)
 }
 
-// ValidateRollback refuses a mismatched pair before authenticating either side.
-func (t Transaction) ValidateRollback(ctx context.Context, policy PreparedPolicy, from, to string, unavailable error) (Record, error) {
-	tx, err := t.enter()
-	if err != nil {
-		return Record{}, err
-	}
-	defer tx.mu.Unlock()
-	return tx.validateRollback(ctx, policy, from, to, unavailable)
-}
-
+// validateRollback refuses a mismatched pair before authenticating either side.
 func (tx *transactionState) validateRollback(ctx context.Context, policy PreparedPolicy, from, to string, unavailable error) (Record, error) {
 	// A missing error binding must never turn a pair mismatch into success.
 	if unavailable == nil {

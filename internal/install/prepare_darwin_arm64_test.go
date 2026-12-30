@@ -173,7 +173,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 
 			calls := 0
 			err = withTestScratch(t, local, current, func(dir string) error {
-				payload, err := PrepareVersion(ctx, dir, policy, RemoteRelease(transport, evidenceTestErrors), evidenceTestErrors)
+				payload, err := prepareVersion(ctx, dir, policy, remoteRelease(transport, evidenceTestErrors), evidenceTestErrors)
 				if err != nil {
 					return err
 				}

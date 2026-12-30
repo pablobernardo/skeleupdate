@@ -100,7 +100,7 @@ func TestPrepareInstallationEvidence(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
 	})
-	version, err := PrepareVersion(t.Context(), workspace, policy, RemoteRelease(transport, evidenceTestErrors), evidenceTestErrors)
+	version, err := prepareVersion(t.Context(), workspace, policy, remoteRelease(transport, evidenceTestErrors), evidenceTestErrors)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestPrepareInstallationEvidence(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if err := ReauthorizeVersion(t.Context(), parent, policy, evidenceTestErrors); err != nil {
+	if err := reauthorizeVersion(t.Context(), parent, policy, evidenceTestErrors); err != nil {
 		t.Fatal(err)
 	}
 	if requests != "MSCA" {
@@ -310,7 +310,7 @@ func TestReauthorizePreparedVersion(t *testing.T) {
 					t.Fatal(err)
 				}
 			})
-			if err := ReauthorizeVersion(t.Context(), parent, policy, evidenceTestErrors); !errors.Is(err, tc.want) {
+			if err := reauthorizeVersion(t.Context(), parent, policy, evidenceTestErrors); !errors.Is(err, tc.want) {
 				t.Errorf("reauthorization = %v; want %v", err, tc.want)
 			}
 			if after := testfixture.SnapshotTree(t, root); !reflect.DeepEqual(before, after) {

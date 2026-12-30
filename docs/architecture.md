@@ -9,13 +9,32 @@ presentation, the decision to download and any use of the returned file.
 ## Package boundary
 
 Consumers import only `github.com/pablobernardo/skeleupdate`.
-The root owns the public discovery and download types, operations and error
-bindings.
+The root owns the public API and error bindings.
+
+Direct imports within the module, across build targets:
+
+| Package | Imports |
+| --- | --- |
+| Root (`skeleupdate`) | `internal/discovery`, `internal/download`, `internal/install`, `internal/release` |
+| `internal/discovery` | `internal/github`, `internal/release` |
+| `internal/download` | `internal/authenticity`, `internal/github`, `internal/release` |
+| `internal/install` | `internal/archive`, `internal/authenticity`, `internal/download`, `internal/release` |
+| `internal/archive` | `internal/release` |
+| `internal/github` | `internal/authenticity`, `internal/release` |
+| `internal/authenticity`, `internal/release`, `internal/testfixture` | None |
+
+Only tests import `internal/testfixture`. Private
+[workspace](../internal/install/workspace_darwin_arm64_test.go) and
+[publication lock](../internal/install/lock_darwin_arm64_test.go) tests live
+with the engine; [public rollback refusals](../rollback_darwin_arm64_test.go)
+and [installation crash recovery](../install_crash_darwin_arm64_test.go)
+remain at the root.
+
 [internal/discovery](../internal/discovery/discovery.go) validates inputs,
 orchestrates lookups and selects versions using decoded releases from
 [internal/github](../internal/github/releases.go). The GitHub adapter owns
-the wire format and HTTP requests. Neither internal package imports the
-root, and discovery does not copy the public configuration or release model.
+the wire format and HTTP requests, using shared limits for downloads.
+Discovery does not copy the public configuration or release model.
 
 [internal/download](../internal/download/download.go) owns acquisition:
 the shared deadline and no-replay transport, manifest lookup and verification,
@@ -211,8 +230,9 @@ pruned. No file is executed.
 [Install, Update and Recover](../README.md#install-and-recover-a-managed-installation)
 and [EnrollLocal](../README.md#enroll-from-local-release-materials) use the
 same consumer policy: inspection layout, repository, key, asset selector,
-notice names and size limit. Install, Update and EnrollLocal invoke activation as the
-locked publication continuation. Extraction, evidence retention and activation
+notice names and size limit. Install and Update activate in the locked
+publication continuation; EnrollLocal publishes and activates inside one
+locked enrollment operation. Extraction, evidence retention and activation
 do not reopen the local source. Recover acquires the locks and invokes
 activation in recovery mode; it does not stage or publish a version and never
 calls the downloader.
@@ -329,7 +349,5 @@ fail with `EWOULDBLOCK`. When the callback returns, the transaction rejects
 new operations with `os.ErrClosed` and waits for any in-flight operation
 before closing directories and releasing locks.
 
-The GitHub adapter stays transport-only and the internal signature verifier
-knows nothing about installation paths. The archive package is limited to
-portable validation and parsing; it does not own any installation or
-transaction state.
+The internal signature verifier knows nothing about installation paths.
+The archive parser does not own installation or transaction state.

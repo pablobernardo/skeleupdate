@@ -4,19 +4,17 @@ package skeleupdate
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"github.com/pablobernardo/skeleupdate/internal/testfixture"
@@ -32,6 +30,8 @@ func TestInstallationCrashRecovery(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires an APFS installation and a test subprocess")
 	}
+	engineChild := filepath.Join(t.TempDir(), "install.test")
+	engineBuilt := false
 	for _, tc := range []struct {
 		name, boundary    string
 		initial, launcher bool
@@ -85,7 +85,31 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				originalCurrent, err = os.Lstat(currentPath)
 				mustWorkspace(t, err)
 			}
-			kill := startInstallationCrashChild(t, tc.boundary, crashChildFixture{Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey, Releases: bodies, Authorized: tc.name == "authorized_intent"})
+			if !engineBuilt {
+				// Build before either child starts, including when only early
+				// update cases are selected. Keep private engine checks race-instrumented.
+				cmd := exec.CommandContext(t.Context(), "go", "test", "-c", "-race", "-o", engineChild, "./internal/install")
+				cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOPROXY=off", "GONOPROXY=none", "GOSUMDB=off")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("build installation crash child: %v\n%s", err, out)
+				}
+				engineBuilt = true
+			}
+			policy := cfg.preparedPolicy().ForInstallationTag(crashTarget)
+			wirePolicy := testfixture.CrashReleasePolicy{
+				Product: policy.Product, Executable: policy.Executable,
+				Owner: policy.Owner, Repository: policy.Repository, ReleaseProduct: policy.ReleaseProduct,
+				PublicKey: policy.PublicKey, Tag: policy.Tag, ArtifactName: policy.ArtifactName,
+				MaxBytes: policy.MaxBytes, Notices: policy.Notices,
+			}
+			fixture := crashChildFixture{Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey, Releases: bodies, Authorized: tc.name == "authorized_intent"}
+			var kill func()
+			if earlyUpdate {
+				kill = startInstallationCrashChild(t, tc.boundary, fixture)
+			} else {
+				fixture.Policy = &wirePolicy
+				kill = testfixture.StartCrashChild(t, engineChild, tc.boundary, fixture)
+			}
 
 			paused := testfixture.SnapshotTree(t, root)
 			if earlyUpdate {
@@ -107,7 +131,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 			var record installation.Record
 			var current os.FileInfo
 			if tc.status != Absent {
-				record, err = installation.ReadRecord(installation.Layout(cfg.InspectConfig))
+				_, record, err = installation.Classify(installation.Layout(cfg.InspectConfig))
 				mustWorkspace(t, err)
 				active, previous := "", ""
 				if !tc.initial {
@@ -133,7 +157,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				launcher, err = os.Lstat(cfg.Launcher)
 				mustWorkspace(t, err)
 			}
-			assertCrashStaging(t, cfg, tc.boundary)
+			assertCrashStaging(t, cfg, tc.boundary, engineChild, wirePolicy)
 
 			testfixture.DenyNetwork(t)
 			if earlyUpdate || tc.name == "initial_published" || tc.name == "update_published" {
@@ -210,7 +234,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 	}
 }
 
-func assertCrashStaging(t *testing.T, cfg InstallConfig, boundary string) {
+func assertCrashStaging(t *testing.T, cfg InstallConfig, boundary, engineChild string, policy testfixture.CrashReleasePolicy) {
 	t.Helper()
 	switch boundary {
 	case "initial_private", "update_staged", "update_intent":
@@ -231,10 +255,13 @@ func assertCrashStaging(t *testing.T, cfg InstallConfig, boundary string) {
 			}
 			testfixture.AssertPreparedNames(t, staging[0], filepath.Base(nested[0]), "state", "versions")
 		} else {
-			dir, err := os.Open(staging[0])
+			input, err := json.Marshal(testfixture.StagedProofFixture{Directory: staging[0], Policy: policy})
 			mustWorkspace(t, err)
-			defer dir.Close()
-			mustWorkspace(t, installation.ReauthorizeVersion(t.Context(), dir, cfg.preparedPolicy().ForInstallationTag(crashTarget), acquisitionErrors()))
+			cmd := exec.CommandContext(t.Context(), engineChild, "-test.run=^TestInstallationStagedProofChild$", "--", testfixture.StagedProofInvocation)
+			cmd.Stdin = bytes.NewReader(input)
+			if out, err := cmd.CombinedOutput(); err != nil || !slices.Contains(strings.Split(string(out), "\n"), testfixture.StagedProofSuccess) {
+				t.Fatalf("staged proof check did not confirm reauthorization: %v\n%s", err, out)
+			}
 			if _, err := os.Lstat(filepath.Join(cfg.Home, "versions", crashTarget)); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("pending version already published: %v", err)
 			}
@@ -248,76 +275,19 @@ type crashChildFixture struct {
 	Releases       map[string][]byte
 	Authorized     bool
 	LocalDirectory string
+	Policy         *testfixture.CrashReleasePolicy `json:",omitempty"`
 }
 
 func startInstallationCrashChild(t *testing.T, boundary string, fixture crashChildFixture) func() {
 	t.Helper()
 	self, err := os.Executable()
 	mustWorkspace(t, err)
-	params, err := json.Marshal(fixture)
-	mustWorkspace(t, err)
-	ready, signal, err := os.Pipe()
-	mustWorkspace(t, err)
-	defer ready.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, self, "-test.run=^TestInstallationCrashChild$", "--", boundary)
-	var output bytes.Buffer
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(params), &output, &output
-	cmd.ExtraFiles = []*os.File{signal}
-	err = cmd.Start()
-	closeErr := signal.Close()
-	mustWorkspace(t, err)
-	waited := false
-	wait := func() error {
-		waited = true
-		return cmd.Wait()
-	}
-	t.Cleanup(func() {
-		if !waited {
-			_ = cmd.Process.Kill()
-			_ = wait()
-		}
-	})
-	mustWorkspace(t, closeErr)
-	var marker [1]byte
-	if _, err := io.ReadFull(ready, marker[:]); err != nil || marker[0] != '!' {
-		_ = cmd.Process.Kill()
-		t.Fatalf("child did not reach %s: marker %q, read %v, exit %v\n%s", boundary, marker, err, wait(), &output)
-	}
-	return func() {
-		t.Helper()
-		mustWorkspace(t, cmd.Process.Kill())
-		var exit *exec.ExitError
-		err := wait()
-		if !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL || ctx.Err() != nil {
-			t.Fatalf("child did not die from the requested SIGKILL: %v, context %v\n%s", err, ctx.Err(), &output)
-		}
-	}
+	return testfixture.StartCrashChild(t, self, boundary, fixture)
 }
 
 func TestInstallationCrashChild(t *testing.T) {
-	// Only the self-exec command supplies the boundary and the readiness pipe.
-	if n := len(os.Args); n < 3 || os.Args[n-2] != "--" {
-		t.Skip("only run by the crash recovery tests")
-	}
-	boundary := os.Args[len(os.Args)-1]
-	ready := os.NewFile(3, "crash readiness pipe")
-	info, err := ready.Stat()
-	mustWorkspace(t, err)
-	if info.Mode()&os.ModeNamedPipe == 0 {
-		t.Fatal("crash readiness descriptor is not a pipe")
-	}
-	stop := func() error {
-		t.Helper()
-		_, err := ready.Write([]byte{'!'})
-		mustWorkspace(t, err)
-		mustWorkspace(t, syscall.Kill(os.Getpid(), syscall.SIGSTOP))
-		t.Fatal("crash child unexpectedly resumed")
-		return nil
-	}
 	var fixture crashChildFixture
-	mustWorkspace(t, json.NewDecoder(os.Stdin).Decode(&fixture))
+	boundary, stop := testfixture.CrashChild(t, &fixture)
 	cfg := InstallConfig{InspectConfig: fixture.Layout, Owner: "example", Repository: "tools",
 		PublicKey: fixture.PublicKey, AssetName: testfixture.InstallAssetName, Notices: []string{"LICENSE"}}
 	ctx := t.Context()
@@ -353,45 +323,7 @@ func TestInstallationCrashChild(t *testing.T) {
 			}
 		}
 		t.Fatalf("public Rollback returned without interruption: %v", Rollback(ctx, cfg, rollbackSecond, rollbackFirst))
+	default:
+		t.Fatalf("unknown public crash boundary %q", boundary)
 	}
-	policy := cfg.preparedPolicy().ForInstallationTag(crashTarget)
-	testfixture.DenyNetwork(t)
-	transport := testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		endpoint, ok := strings.CutPrefix(req.URL.String(), "https://api.github.com/repos/example/tools/releases/")
-		body, exists := fixture.Releases[endpoint]
-		if !ok || !exists {
-			t.Fatalf("unexpected release request: %s", req.URL)
-		}
-		if boundary == "initial_private" && endpoint == "tags/"+crashTarget {
-			return nil, stop()
-		}
-		return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
-	})
-	mustWorkspace(t, withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, transport, func(tx installation.Transaction) error {
-		if boundary == "published" {
-			return stop()
-		}
-		record, status, err := tx.Validate(ctx, policy, false)
-		mustWorkspace(t, err)
-		if status != installation.RecoveryRequired {
-			t.Fatalf("after publication: got %v; want RecoveryRequired", status)
-		}
-		switch boundary {
-		case "initial_launcher":
-			mustWorkspace(t, tx.ActivateInitialLauncher(false))
-		case "update_switched", "update_confirmed":
-			present, err := tx.SwitchCurrent(record)
-			mustWorkspace(t, err)
-			if !present {
-				t.Fatal("published update target is absent")
-			}
-			if boundary == "update_confirmed" {
-				mustWorkspace(t, tx.ConfirmIntent(record))
-			}
-		default:
-			t.Fatalf("did not stop at %q", boundary)
-		}
-		return stop()
-	}))
-	t.Fatal("crash child returned without being killed")
 }

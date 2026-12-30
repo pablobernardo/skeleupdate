@@ -96,7 +96,7 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 	target := filepath.Join(cfg.Home, "versions", pending)
 	var foreign os.FileInfo
 	recordPath := filepath.Join(cfg.Home, "state", "installation.json")
-	record, err := ReadRecord(cfg)
+	record, err := readRecord(cfg)
 	mustWorkspace(t, err)
 	intent := record.BeginUpdate(pending)
 	err = WithPublication(t.Context(), cfg, policy, nil, transport(policy),
@@ -121,7 +121,7 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 		t.Fatal("foreign destination was replaced")
 	}
 	testfixture.AssertPreparedNames(t, target)
-	state, err := ReadRecord(cfg)
+	state, err := readRecord(cfg)
 	mustWorkspace(t, err)
 	if state != intent {
 		t.Fatalf("record = %+v; want pending intent %+v", state, intent)

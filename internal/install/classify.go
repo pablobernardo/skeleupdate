@@ -52,7 +52,7 @@ func Classify(cfg Layout) (LayoutStatus, Record, error) {
 		}
 	}
 
-	state, err := ReadRecord(cfg)
+	state, err := readRecord(cfg)
 	// A missing launcher is inconsistent unless the record establishes an
 	// initial publication. An unreadable record cannot establish one.
 	if launcher == nil && (err != nil || state.Active() != "") {

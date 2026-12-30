@@ -220,7 +220,7 @@ func TestRecoverRefusesCancellationWithAlteredPrevious(t *testing.T) {
 	// canceled without adopting any staging or changing the active version.
 	mustWorkspace(t, os.WriteFile(previous, original, 0700))
 	before = testfixture.SnapshotTree(t, root)
-	record, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
+	_, record, err := installation.Classify(installation.Layout(cfg.InspectConfig))
 	mustWorkspace(t, err)
 	mustWorkspace(t, Recover(t.Context(), cfg))
 	assertActivationConfirmed(t, cfg.InspectConfig, record.Active(), record.Previous(), record.Pending(), before, true)
@@ -281,7 +281,7 @@ func assertInstalled(t *testing.T, cfg InstallConfig, active, previous string) {
 	if err != nil || status != Managed {
 		t.Fatalf("Inspect = %v, %v; want Managed", status, err)
 	}
-	record, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
+	_, record, err := installation.Classify(installation.Layout(cfg.InspectConfig))
 	mustWorkspace(t, err)
 	if record.Active() != active || record.Previous() != previous || record.Pending() != "" {
 		t.Fatalf("record = %+v; want active %q, previous %q and no pending", record, active, previous)

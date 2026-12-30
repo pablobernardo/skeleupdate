@@ -366,18 +366,18 @@ func checkRollbackEvidenceFailures(t *testing.T, cfg InstallConfig, run func(Ins
 
 func stageRollbackIntent(t *testing.T, cfg InstallConfig, current string) {
 	t.Helper()
-	mustWorkspace(t, withLockedInstallation(t.Context(), cfg.InspectConfig, func(tx installation.Transaction) error {
-		record, err := tx.ValidateRollback(t.Context(), cfg.preparedPolicy(), rollbackSecond, rollbackFirst, ErrRollbackUnavailable)
-		if err != nil {
-			return err
-		}
-		record, err = tx.BeginRollback(record)
-		if err != nil {
-			return err
-		}
-		if current == record.Active() {
-			return nil
-		}
+	boundary := "rollback_intent"
+	if current == rollbackFirst {
+		boundary = "rollback_switched"
+	}
+	kill := startInstallationCrashChild(t, boundary, crashChildFixture{Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey})
+	kill()
+	if current == rollbackFirst || current == rollbackSecond {
+		return
+	}
+	// The ambiguous-current case corrupts only the link after Rollback has
+	// persisted a real intent. Keep that replacement under both locks.
+	mustWorkspace(t, withLockedInstallation(t.Context(), cfg.InspectConfig, func(installation.Transaction) error {
 		link := filepath.Join(cfg.Home, "fixture-current")
 		if err := os.Symlink(filepath.Join("versions", current), link); err != nil {
 			return err
