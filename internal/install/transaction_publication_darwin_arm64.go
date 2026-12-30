@@ -104,7 +104,7 @@ func (tx *transactionState) publishEnrollment(ctx context.Context, policy Prepar
 		if tx.home != nil {
 			return fmt.Errorf("skeleupdate: local enrollment requires an absent home: %w", os.ErrExist)
 		}
-		if err := RequireVacantEntry(tx.launcherParent, filepath.Base(tx.cfg.Launcher)); err != nil {
+		if err := requireVacantEntry(tx.launcherParent, filepath.Base(tx.cfg.Launcher)); err != nil {
 			return err
 		}
 	} else if tx.phase != absent {
@@ -120,7 +120,7 @@ func (tx *transactionState) publishEnrollment(ctx context.Context, policy Prepar
 	}
 	tx.scratch = home
 	dir := home.dir
-	if err := LockDirectory(dir); err != nil {
+	if err := lockDirectory(dir); err != nil {
 		return err
 	}
 	if err := tx.checkEnrollmentNames(dir.Name()); err != nil {
@@ -150,7 +150,7 @@ func (tx *transactionState) publishEnrollment(ctx context.Context, policy Prepar
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := RequireVacantEntry(tx.launcherParent, filepath.Base(tx.cfg.Launcher)); err != nil {
+	if err := requireVacantEntry(tx.launcherParent, filepath.Base(tx.cfg.Launcher)); err != nil {
 		return err
 	}
 	if err := home.publishSibling(filepath.Base(tx.cfg.Home)); err != nil {

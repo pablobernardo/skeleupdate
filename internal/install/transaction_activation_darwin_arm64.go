@@ -60,7 +60,7 @@ func (tx *transactionState) activate(ctx context.Context, policy PreparedPolicy,
 	// The switched update keeps its probed versions directory through
 	// retirement. Only synced confirmation authorizes removing old evidence.
 	if old := record.Previous(); old != "" {
-		if err := RetireEvidence(tx.versions, old, tx.device); err != nil {
+		if err := retireEvidence(tx.versions, old, tx.device); err != nil {
 			return fmt.Errorf("skeleupdate: activation confirmed; retire evidence for %q: %w", old, err)
 		}
 	}
@@ -206,12 +206,12 @@ func (tx *transactionState) switchCurrent(record Record) (present bool, err erro
 	phase := tx.phase
 	tx.phase = unvalidated
 	if phase == updateIntent {
-		versions, err := OpenWritableDirectory(filepath.Join(tx.cfg.Home, "versions"), tx.device)
+		versions, err := openWritableDirectory(filepath.Join(tx.cfg.Home, "versions"), tx.device)
 		if err != nil {
 			return false, err
 		}
 		tx.versions = versions
-		if vacancy := RequireVacantEntry(versions, record.Pending()); vacancy == nil {
+		if vacancy := requireVacantEntry(versions, record.Pending()); vacancy == nil {
 			if tx.recovering {
 				tx.phase = cancelIntent
 			}

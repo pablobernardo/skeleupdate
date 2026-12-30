@@ -51,7 +51,7 @@ func openPreparedEntry(parent *os.File, name string, kind, mode os.FileMode, dev
 	if info.Mode().Perm() != mode || kind == 0 && info.Sys().(*syscall.Stat_t).Nlink != 1 {
 		err = fmt.Errorf("unsafe mode or link count for %q: %w", name, os.ErrPermission)
 	} else {
-		err = CheckPreparationEntry(f, info, kind, mode, device)
+		err = checkPreparationEntry(f, info, kind, mode, device)
 	}
 	if err != nil {
 		return nil, nil, errors.Join(err, f.Close())
@@ -87,7 +87,7 @@ func openPreparationEntry(parent *os.File, name string, kind os.FileMode) (*os.F
 	if err == nil {
 		stat := info.Sys().(*syscall.Stat_t)
 		if stat.Dev != before.Dev || stat.Ino != before.Ino || stat.Mode&unix.S_IFMT != want {
-			err = fmt.Errorf("%w: %q", ErrPreparationChanged, name)
+			err = fmt.Errorf("%w: %q", errPreparationChanged, name)
 		}
 	}
 	if err != nil {

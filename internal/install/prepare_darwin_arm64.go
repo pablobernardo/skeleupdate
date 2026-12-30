@@ -14,9 +14,9 @@ import (
 // ErrPreparedExecutable reports an incompatible or malformed prepared executable.
 var ErrPreparedExecutable = errors.New("skeleupdate: invalid prepared Darwin ARM64 executable")
 
-// ValidatePreparedMachO reads only the fixed header and bounded load-command framing. Do not have a
+// validatePreparedMachO reads only the fixed header and bounded load-command framing. Do not have a
 // general Mach-O parser interpret sections, offsets or symbols from these bytes.
-func ValidatePreparedMachO(ctx context.Context, body io.Reader, length int64) error {
+func validatePreparedMachO(ctx context.Context, body io.Reader, length int64) error {
 	const (
 		headerSize       = 32
 		commandHeader    = 8

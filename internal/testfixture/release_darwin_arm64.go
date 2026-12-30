@@ -3,6 +3,7 @@ package testfixture
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -45,6 +46,38 @@ func AddSignedRelease(t *testing.T, bodies map[string][]byte, private minisign.P
 	for j, body := range [][]byte{archive, []byte(manifest), signature} {
 		bodies[fmt.Sprintf("assets/%d", base+j)] = body
 	}
+}
+
+// SignedInstallReleases provides single-release transports signed by one fixture key.
+func SignedInstallReleases(t *testing.T, executable string) (string, func(tag, asset string) http.RoundTripper) {
+	t.Helper()
+	public, private, err := minisign.GenerateEdDSAKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return public.String(), func(tag, asset string) http.RoundTripper {
+		t.Helper()
+		responses := make(map[string][]byte)
+		AddSignedRelease(t, responses, private, 0, tag, asset, executable, "")
+		return InstallReleaseTransport(t, responses)
+	}
+}
+
+// BoundRecordBytes spells out the on-disk contract independently of the codec.
+func BoundRecordBytes(product, home, launcher, executable, active, previous, pending string) string {
+	quote := func(s string) string {
+		data, _ := json.Marshal(s) // Strings are always encodable.
+		return string(data)
+	}
+	data := fmt.Sprintf(`{"schema":2,"product":%s,"home":%s,"launcher":%s,"executable":%s,"active":%s`,
+		quote(product), quote(home), quote(launcher), quote(executable), quote(active))
+	if previous != "" {
+		data += `,"previous":` + quote(previous)
+	}
+	if pending != "" {
+		data += `,"pending":` + quote(pending)
+	}
+	return data + "}"
 }
 
 // InstallAssetName names the demo archive in the synthetic release.

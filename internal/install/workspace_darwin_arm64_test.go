@@ -5,40 +5,46 @@ package install
 import (
 	"errors"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 
-	"aead.dev/minisign"
 	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
-func workspaceFixture(t *testing.T) (Layout, PreparedPolicy) {
+var (
+	errWorkspaceInvalidVersion = errors.New("workspace fixture: invalid version")
+	workspacePublicationErrors = PublicationErrors{Acquisition: evidenceTestErrors, InvalidVersion: &errWorkspaceInvalidVersion}
+)
+
+func emptyWorkspaceFixture(t *testing.T) (Layout, PreparedPolicy, func(PreparedPolicy) http.RoundTripper) {
 	t.Helper()
 	root := t.TempDir()
 	cfg := Layout{Product: "demo", Executable: "demo", Home: filepath.Join(root, "home"), Launcher: filepath.Join(root, "demo")}
-	public, private, err := minisign.GenerateEdDSAKey(nil)
-	mustWorkspace(t, err)
+	publicKey, release := testfixture.SignedInstallReleases(t, cfg.Executable)
 	policy := PreparedPolicy{
 		Product: cfg.Product, Executable: cfg.Executable, AssetName: testfixture.InstallAssetName, Notices: []string{"LICENSE"},
-		Owner: "example", Repository: "tools", ReleaseProduct: cfg.Product, PublicKey: public.String(),
+		Owner: "example", Repository: "tools", ReleaseProduct: cfg.Product, PublicKey: publicKey,
 	}
-	invalidVersion := errors.New("workspace fixture: invalid version")
-	errs := PublicationErrors{Acquisition: evidenceTestErrors, InvalidVersion: &invalidVersion}
+	return cfg, policy, func(p PreparedPolicy) http.RoundTripper { return release(p.Tag, p.ArtifactName) }
+}
+
+func workspaceFixture(t *testing.T) (Layout, PreparedPolicy, func(PreparedPolicy) http.RoundTripper) {
+	t.Helper()
+	cfg, policy, transport := emptyWorkspaceFixture(t)
 	// Enroll and update through the real writer, keeping both signed versions.
 	for _, tag := range []string{"v1.0.0", "v2.0.0"} {
 		policy = policy.ForInstallationTag(tag)
-		responses := make(map[string][]byte)
-		testfixture.AddSignedRelease(t, responses, private, 0, tag, policy.ArtifactName, cfg.Executable, "")
-		mustWorkspace(t, WithPublication(t.Context(), cfg, policy, nil, testfixture.InstallReleaseTransport(t, responses), errs, nil, func(tx Transaction) error {
+		mustWorkspace(t, WithPublication(t.Context(), cfg, policy, nil, transport(policy), workspacePublicationErrors, nil, func(tx Transaction) error {
 			return tx.Activate(t.Context(), policy, false)
 		}))
 	}
 	mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "keep"), []byte("user data"), 0644))
 	mustWorkspace(t, os.Mkdir(filepath.Join(cfg.Home, "versions", "unregistered"), 0755))
-	return cfg, policy
+	return cfg, policy, transport
 }
 
 func mustWorkspace(t *testing.T, err error) {
@@ -60,7 +66,7 @@ func assertWorkspacePreserved(t *testing.T, cfg Layout, before map[string]string
 }
 
 func TestPreparationWorkspace(t *testing.T) {
-	cfg, policy := workspaceFixture(t)
+	cfg, policy, _ := workspaceFixture(t)
 	before := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	wantErr := errors.New("preparation failed")
 	var paths []string
@@ -105,7 +111,7 @@ func TestPreparationWorkspace(t *testing.T) {
 func TestPreparationRejectsUnsafeModes(t *testing.T) {
 	for _, path := range []string{".", "state", "versions", "versions/v2.0.0", "state/installation.json", "versions/v2.0.0/demo"} {
 		t.Run(path, func(t *testing.T) {
-			cfg, policy := workspaceFixture(t)
+			cfg, policy, _ := workspaceFixture(t)
 			entry := filepath.Join(cfg.Home, path)
 			info, err := os.Stat(entry)
 			mustWorkspace(t, err)
@@ -134,7 +140,7 @@ func unexpectedWorkspace(t *testing.T) func(string) error {
 }
 
 func TestPreparationRefusesInconsistentInstallation(t *testing.T) {
-	cfg, policy := workspaceFixture(t)
+	cfg, policy, _ := workspaceFixture(t)
 	before := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	cfg.Executable = "other"
 	policy.Executable = cfg.Executable
@@ -146,7 +152,7 @@ func TestPreparationRefusesInconsistentInstallation(t *testing.T) {
 }
 
 func TestPreparationDoesNotDeleteReplacement(t *testing.T) {
-	cfg, policy := workspaceFixture(t)
+	cfg, policy, _ := workspaceFixture(t)
 	before := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	callbackErr := errors.New("callback error")
 	moved := filepath.Join(cfg.Home, "moved")
@@ -161,7 +167,7 @@ func TestPreparationDoesNotDeleteReplacement(t *testing.T) {
 		mustWorkspace(t, os.Mkdir(dir, 0700))
 		return errors.Join(callbackErr, os.WriteFile(filepath.Join(dir, "keep"), []byte("replacement"), 0600))
 	})
-	if !errors.Is(err, callbackErr) || !errors.Is(err, ErrPreparationChanged) {
+	if !errors.Is(err, callbackErr) || !errors.Is(err, errPreparationChanged) {
 		t.Errorf("want both callback and cleanup errors, got %v", err)
 	}
 	if replacement == "" {

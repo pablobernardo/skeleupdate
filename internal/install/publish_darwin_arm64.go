@@ -14,13 +14,13 @@ import (
 // versions/ until they are ready. For an update, sync the intent before publication.
 // The transaction holds exclusion on Home and owns the root error bindings.
 func (tx *transactionState) stageVersion(ctx context.Context, home *os.File, policy PreparedPolicy, acquire AcquireRelease, intent func() error) (err error) {
-	versions, err := OpenWritableDirectory(filepath.Join(home.Name(), "versions"), tx.device)
+	versions, err := openWritableDirectory(filepath.Join(home.Name(), "versions"), tx.device)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, versions.Close()) }()
 	tag := policy.Tag
-	if err := RequireVacantEntry(versions, tag); err != nil {
+	if err := requireVacantEntry(versions, tag); err != nil {
 		return err
 	}
 	scratch, err := newScratch(home, tx.device)
@@ -40,7 +40,7 @@ func (tx *transactionState) stageVersion(ctx context.Context, home *os.File, pol
 	if intent != nil {
 		// Do not record intent for a collision noticed during preparation.
 		// The exclusive rename still guards the post-intent window.
-		if err := RequireVacantEntry(versions, tag); err != nil {
+		if err := requireVacantEntry(versions, tag); err != nil {
 			return err
 		}
 		if err := intent(); err != nil {
@@ -53,8 +53,8 @@ func (tx *transactionState) stageVersion(ctx context.Context, home *os.File, pol
 	return errors.Join(versions.Sync(), scratch.dir.Sync())
 }
 
-// RequireVacantEntry checks a child name without following a symlink.
-func RequireVacantEntry(parent *os.File, name string) error {
+// requireVacantEntry checks a child name without following a symlink.
+func requireVacantEntry(parent *os.File, name string) error {
 	var info unix.Stat_t
 	err := unix.Fstatat(int(parent.Fd()), name, &info, unix.AT_SYMLINK_NOFOLLOW)
 	if errors.Is(err, syscall.ENOENT) {
@@ -87,7 +87,7 @@ func newScratch(parent *os.File, device int32) (*scratch, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := CheckDirectory(parent.Name(), parent, device); err != nil {
+	if err := checkDirectory(parent.Name(), parent, device); err != nil {
 		return nil, err
 	}
 	path, err := os.MkdirTemp(parent.Name(), ".skeleupdate-")
@@ -98,7 +98,7 @@ func newScratch(parent *os.File, device int32) (*scratch, error) {
 	if err != nil {
 		return nil, err // No proven identity to remove.
 	}
-	dir, err := OpenWritableDirectory(path, device)
+	dir, err := openWritableDirectory(path, device)
 	if err != nil {
 		return nil, errors.Join(err, removePreparationDir(parent.Name(), info, path, created))
 	}
@@ -108,7 +108,7 @@ func newScratch(parent *os.File, device int32) (*scratch, error) {
 		return nil, errors.Join(err, scratch.close())
 	}
 	if !os.SameFile(opened, created) {
-		return nil, errors.Join(ErrPreparationChanged, dir.Close())
+		return nil, errors.Join(errPreparationChanged, dir.Close())
 	}
 	if opened.Mode().Perm() != 0700 {
 		return nil, errors.Join(os.ErrPermission, scratch.close())
@@ -119,7 +119,7 @@ func newScratch(parent *os.File, device int32) (*scratch, error) {
 // publishSibling renames the private directory exclusively within its parent.
 // The caller syncs the parent before allowing the next transition.
 func (s *scratch) publishSibling(name string) error {
-	if err := SamePreparationEntry(s.dir.Name(), s.created); err != nil {
+	if err := samePreparationEntry(s.dir.Name(), s.created); err != nil {
 		return err
 	}
 	if err := publishInstallationEntry(s.parent, filepath.Base(s.dir.Name()), s.parent, name); err != nil {

@@ -62,7 +62,7 @@ func WithTransaction(ctx context.Context, cfg Layout, errs download.Errors, use 
 	}
 	tx := &transactionState{cfg: cfg, errs: errs, closed: make(chan struct{})}
 	homeParentPath := filepath.Dir(cfg.Home)
-	tx.homeParent, err = OpenDirectory(homeParentPath)
+	tx.homeParent, err = openDirectory(homeParentPath)
 	if err != nil {
 		return err
 	}
@@ -71,23 +71,23 @@ func WithTransaction(ctx context.Context, cfg Layout, errs download.Errors, use 
 	if err != nil {
 		return err
 	}
-	tx.device = PreparationDevice(info)
-	if err := CheckPreparationEntry(tx.homeParent, info, os.ModeDir, 0700, tx.device); err != nil {
+	tx.device = preparationDevice(info)
+	if err := checkPreparationEntry(tx.homeParent, info, os.ModeDir, 0700, tx.device); err != nil {
 		return err
 	}
-	if err := LockDirectory(tx.homeParent); err != nil {
+	if err := lockDirectory(tx.homeParent); err != nil {
 		return err
 	}
-	if err := SamePreparationEntry(homeParentPath, info); err != nil {
+	if err := samePreparationEntry(homeParentPath, info); err != nil {
 		return err
 	}
-	tx.launcherParent, err = OpenWritableDirectory(filepath.Dir(cfg.Launcher), tx.device)
+	tx.launcherParent, err = openWritableDirectory(filepath.Dir(cfg.Launcher), tx.device)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, tx.launcherParent.Close()) }()
 
-	tx.home, err = OpenDirectory(cfg.Home)
+	tx.home, err = openDirectory(cfg.Home)
 	if errors.Is(err, os.ErrNotExist) {
 		return tx.run(use)
 	}
@@ -95,10 +95,10 @@ func WithTransaction(ctx context.Context, cfg Layout, errs download.Errors, use 
 		return err
 	}
 	defer func() { err = errors.Join(err, tx.home.Close()) }()
-	if err := LockDirectory(tx.home); err != nil {
+	if err := lockDirectory(tx.home); err != nil {
 		return err
 	}
-	if err := CheckDirectory(cfg.Home, tx.home, tx.device); err != nil {
+	if err := checkDirectory(cfg.Home, tx.home, tx.device); err != nil {
 		return err
 	}
 	return tx.run(use)
@@ -202,7 +202,7 @@ func (tx *transactionState) validate(ctx context.Context, policy PreparedPolicy,
 			status = 0
 			return ErrLayout
 		}
-		if err := ReauthorizeVersions(ctx, versions, policy, record, tx.errs); err != nil {
+		if err := reauthorizeVersions(ctx, versions, policy, record, tx.errs); err != nil {
 			status = 0
 			return err
 		}
@@ -233,23 +233,23 @@ func (tx *transactionState) validateLayout(policy PreparedPolicy) (_ Record, _ L
 		return record, 0, nil, *tx.errs.InvalidConfig
 	}
 	if tx.home == nil {
-		if err := RequireVacantEntry(tx.launcherParent, filepath.Base(cfg.Launcher)); err != nil {
+		if err := requireVacantEntry(tx.launcherParent, filepath.Base(cfg.Launcher)); err != nil {
 			return record, 0, nil, fmt.Errorf("skeleupdate: launcher without Home: %w", errors.Join(ErrLayout, err))
 		}
 		return record, Absent, nil, nil
 	}
-	if err := CheckDirectory(cfg.Home, tx.home, tx.device); err != nil {
+	if err := checkDirectory(cfg.Home, tx.home, tx.device); err != nil {
 		return record, 0, nil, err
 	}
-	if err := ValidatePreparationEntry(filepath.Join(cfg.Home, "state"), os.ModeDir, 0700, tx.device); err != nil {
+	if err := validatePreparationEntry(filepath.Join(cfg.Home, "state"), os.ModeDir, 0700, tx.device); err != nil {
 		return record, 0, nil, err
 	}
-	if err := ValidatePreparationEntry(filepath.Join(cfg.Home, "state", installationRecordName), 0, 0400, tx.device); err != nil {
+	if err := validatePreparationEntry(filepath.Join(cfg.Home, "state", installationRecordName), 0, 0400, tx.device); err != nil {
 		return record, 0, nil, err
 	}
 	// Preserve physical directory errors before inspection can classify the
 	// layout as inconsistent. Authenticate relative to this same descriptor.
-	versions, err := OpenWritableDirectory(filepath.Join(cfg.Home, "versions"), tx.device)
+	versions, err := openWritableDirectory(filepath.Join(cfg.Home, "versions"), tx.device)
 	if err != nil {
 		return record, 0, nil, err
 	}

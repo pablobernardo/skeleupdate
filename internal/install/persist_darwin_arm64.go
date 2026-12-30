@@ -30,7 +30,7 @@ func persistInstallationRecord(cfg Layout, dir *os.File, record Record, invalidC
 	closed, renamed := false, false
 	defer func() {
 		if !renamed {
-			cleanupErr := SamePreparationEntry(tmp.Name(), created)
+			cleanupErr := samePreparationEntry(tmp.Name(), created)
 			if cleanupErr == nil {
 				cleanupErr = os.Remove(tmp.Name())
 			}
@@ -63,7 +63,7 @@ func persistInstallationRecord(cfg Layout, dir *os.File, record Record, invalidC
 }
 
 func writeInstallationRecord(cfg Layout, home string, device int32, record Record, invalidConfig *error) (err error) {
-	dir, err := OpenWritableDirectory(filepath.Join(home, "state"), device)
+	dir, err := openWritableDirectory(filepath.Join(home, "state"), device)
 	if err != nil {
 		return err
 	}

@@ -78,7 +78,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 		{name: "oversized build tool count", editExecutable: testfixture.EditMachOWord(52, 0xffffffff), want: ErrPreparedExecutable, requests: "MSCA"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, current := workspaceFixture(t)
+			cfg, current, _ := workspaceFixture(t)
 			root := filepath.Dir(cfg.Home)
 
 			local := cfg
@@ -227,7 +227,7 @@ func withTestScratch(t *testing.T, cfg Layout, current PreparedPolicy, use func(
 			return err
 		}
 		// The fixture borrows exclusion, not the transaction's descriptor.
-		home, err := OpenDirectory(cfg.Home)
+		home, err := openDirectory(cfg.Home)
 		if err != nil {
 			return err
 		}
@@ -236,7 +236,7 @@ func withTestScratch(t *testing.T, cfg Layout, current PreparedPolicy, use func(
 		if err != nil {
 			return err
 		}
-		scratch, err := newScratch(home, PreparationDevice(info))
+		scratch, err := newScratch(home, preparationDevice(info))
 		if err != nil {
 			return err
 		}
