@@ -305,15 +305,15 @@ func checkRollbackEvidenceFailures(t *testing.T, cfg InstallConfig, run func(Ins
 func stageRollbackIntent(t *testing.T, cfg InstallConfig, current string) {
 	t.Helper()
 	mustWorkspace(t, withLockedInstallation(t.Context(), cfg.InspectConfig, func(tx *lockedInstallation) error {
-		record, err := readInspectionRecord(cfg.InspectConfig)
+		record, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
 		if err != nil {
 			return err
 		}
-		record.Rollback = true
+		record = record.BeginRollback()
 		if err := writeInstallationRecord(cfg.InspectConfig, cfg.Home, tx.device, record); err != nil {
 			return err
 		}
-		if current == record.Active {
+		if current == record.Active() {
 			return nil
 		}
 		link := filepath.Join(cfg.Home, "fixture-current")

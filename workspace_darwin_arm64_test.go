@@ -18,8 +18,8 @@ import (
 func workspaceFixture(t *testing.T) (InspectConfig, installation.PreparedPolicy) {
 	t.Helper()
 	cfg, release := publicationFixture(t)
-	state := confirmedPublicationFixture(t, cfg, release)
-	policy, _ := release(state.Active)
+	confirmedPublicationFixture(t, cfg, release)
+	policy, _ := release(fixtureActive)
 	return cfg, policy
 }
 

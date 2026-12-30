@@ -197,10 +197,7 @@ func atInitialEnrollmentPublication(cfg InstallConfig, checkpoint func()) Instal
 
 func assertInitialEnrollmentPending(t *testing.T, cfg InspectConfig, tag string) {
 	t.Helper()
-	assertPendingPublication(t, cfg, installationRecord{
-		Schema: 2, Product: cfg.Product, Home: cfg.Home, Launcher: cfg.Launcher,
-		Executable: cfg.Executable, Pending: tag,
-	})
+	assertPendingPublication(t, cfg, "", "", tag)
 }
 
 func assertFirstEnrollmentEvidence(t *testing.T, cfg InstallConfig, tag string, bodies map[string][]byte) {

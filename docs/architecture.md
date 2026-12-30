@@ -297,13 +297,14 @@ recovery is not authorization to switch versions.
 
 ## UPDATE-003C architecture reassessment
 
-The root still owns the [private installation record](../installation_record.go),
-[layout classification](../installation.go), and orchestration of the
+[internal/install](../internal/install/installation_record.go) owns the private
+record format, canonical reads, validation, transitions, and storage encoding
+with a 4096-byte limit. Inspection and the locked transaction share the same
+opaque record value. Constructing or encoding a record grants no write authority.
+
+The root still owns [layout classification](../installation.go) and the
 [locked transaction](../install_lock_darwin_arm64.go), including lock ordering,
-pending publication, activation, recovery and rollback. Inspection and the
-locked transaction share the same record and classifier. The original decision
-kept these together to avoid splitting their invariants across packages or
-duplicating the model.
+physical record writes, pending publication, activation, recovery, and rollback.
 
 The GitHub adapter stays transport-only and the internal signature verifier
 knows nothing about installation paths. The archive package is limited to

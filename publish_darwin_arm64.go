@@ -37,7 +37,7 @@ func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy 
 			if status != Managed {
 				return ErrUpdateUnavailable
 			}
-			if record.Active != *expected {
+			if record.Active() != *expected {
 				return ErrActiveChanged
 			}
 		}
@@ -45,7 +45,7 @@ func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy 
 		case Absent:
 			return tx.publishInitial(ctx, policy, installation.RemoteRelease(transport, acquisitionErrors()), next)
 		case Managed:
-			if semver.Compare(release.FullVersion(policy.Tag), release.FullVersion(record.Active)) <= 0 {
+			if semver.Compare(release.FullVersion(policy.Tag), release.FullVersion(record.Active())) <= 0 {
 				return fmt.Errorf("skeleupdate: update must be strictly newer than the active version: %w", ErrInvalidVersion)
 			}
 			authorized = true
@@ -86,11 +86,10 @@ func (tx *lockedInstallation) publishInitial(ctx context.Context, policy install
 		}
 	}
 	tag := policy.Tag
-	record := installationRecord{Schema: 2, Product: cfg.Product, Home: cfg.Home, Launcher: cfg.Launcher, Executable: cfg.Executable, Pending: tag}
 	if err := installation.StageVersion(ctx, dir, tx.device, policy, acquire, acquisitionErrors(), nil); err != nil {
 		return err
 	}
-	if err := writeInstallationRecord(cfg, dir.Name(), tx.device, record); err != nil {
+	if err := writeInstallationRecord(cfg, dir.Name(), tx.device, installation.InitialPending(installation.Layout(cfg), tag)); err != nil {
 		return err
 	}
 	if err := unix.Symlinkat(filepath.Join("versions", tag), int(dir.Fd()), "current"); err != nil {
@@ -148,13 +147,12 @@ func (tx *lockedInstallation) checkEnrollmentNames(scratch string) error {
 // after staging is synced and before the version is published.
 var observeUpdatePublication func(intentSynced bool)
 
-func (tx *lockedInstallation) publishUpdate(ctx context.Context, record installationRecord, policy installation.PreparedPolicy, transport http.RoundTripper) error {
-	record.Pending = policy.Tag
+func (tx *lockedInstallation) publishUpdate(ctx context.Context, record installation.Record, policy installation.PreparedPolicy, transport http.RoundTripper) error {
 	return installation.StageVersion(ctx, tx.home, tx.device, policy, installation.RemoteRelease(transport, acquisitionErrors()), acquisitionErrors(), func() error {
 		if observeUpdatePublication != nil {
 			observeUpdatePublication(false)
 		}
-		if err := writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record); err != nil {
+		if err := writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record.BeginUpdate(policy.Tag)); err != nil {
 			return err
 		}
 		if observeUpdatePublication != nil {
@@ -164,7 +162,7 @@ func (tx *lockedInstallation) publishUpdate(ctx context.Context, record installa
 	})
 }
 
-func writeInstallationRecord(cfg InspectConfig, home string, device int32, record installationRecord) (err error) {
+func writeInstallationRecord(cfg InspectConfig, home string, device int32, record installation.Record) (err error) {
 	dir, err := installation.OpenWritableDirectory(filepath.Join(home, "state"), device)
 	if err != nil {
 		return err

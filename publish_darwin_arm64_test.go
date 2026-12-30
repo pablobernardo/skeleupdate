@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -46,13 +47,32 @@ func publicationFixture(t *testing.T) (InspectConfig, func(string) (installation
 	}
 }
 
+const fixtureActive, fixturePrevious = "v2.0.0", "v1.0.0"
+
+// boundRecordBytes spells out the on-disk contract independently of the codec.
+func boundRecordBytes(cfg InspectConfig, active, previous, pending string) string {
+	quote := func(s string) string {
+		data, _ := json.Marshal(s) // Strings are always encodable.
+		return string(data)
+	}
+	data := fmt.Sprintf(`{"schema":2,"product":%s,"home":%s,"launcher":%s,"executable":%s,"active":%s`,
+		quote(cfg.Product), quote(cfg.Home), quote(cfg.Launcher), quote(cfg.Executable), quote(active))
+	if previous != "" {
+		data += `,"previous":` + quote(previous)
+	}
+	if pending != "" {
+		data += `,"pending":` + quote(pending)
+	}
+	return data + "}"
+}
+
 // Create a confirmed layout directly, not by exercising the T3 activation path.
-func confirmedPublicationFixture(t *testing.T, cfg InspectConfig, release func(string) (installation.PreparedPolicy, http.RoundTripper)) installationRecord {
+func confirmedPublicationFixture(t *testing.T, cfg InspectConfig, release func(string) (installation.PreparedPolicy, http.RoundTripper)) {
 	t.Helper()
 	versions := filepath.Join(cfg.Home, "versions")
 	mustWorkspace(t, os.MkdirAll(versions, 0700))
 	mustWorkspace(t, os.Mkdir(filepath.Join(cfg.Home, "state"), 0700))
-	for _, tag := range []string{"v1.0.0", "v2.0.0"} {
+	for _, tag := range []string{fixturePrevious, fixtureActive} {
 		p, transport := release(tag)
 		work := t.TempDir()
 		mustWorkspace(t, os.Chmod(work, 0700))
@@ -60,15 +80,12 @@ func confirmedPublicationFixture(t *testing.T, cfg InspectConfig, release func(s
 		mustWorkspace(t, err)
 		mustWorkspace(t, os.Rename(stage, filepath.Join(versions, tag)))
 	}
-	state := installationRecord{Schema: 2, Product: cfg.Product, Executable: cfg.Executable, Home: cfg.Home, Launcher: cfg.Launcher, Active: "v2.0.0", Previous: "v1.0.0"}
-	data, err := json.Marshal(state)
-	mustWorkspace(t, err)
-	mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "state", "installation.json"), data, 0600))
-	mustWorkspace(t, os.Symlink("versions/v2.0.0", filepath.Join(cfg.Home, "current")))
+	data := boundRecordBytes(cfg, fixtureActive, fixturePrevious, "")
+	mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "state", "installation.json"), []byte(data), 0600))
+	mustWorkspace(t, os.Symlink("versions/"+fixtureActive, filepath.Join(cfg.Home, "current")))
 	mustWorkspace(t, os.Symlink(filepath.Join(cfg.Home, "current", cfg.Executable), cfg.Launcher))
 	mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "keep"), []byte("user data"), 0644))
 	mustWorkspace(t, os.Mkdir(filepath.Join(versions, "unregistered"), 0755))
-	return state
 }
 
 func TestInstallationPublication(t *testing.T) {
@@ -81,13 +98,14 @@ func TestInstallationPublication(t *testing.T) {
 			cfg, release := publicationFixture(t)
 			root := filepath.Dir(cfg.Home)
 			mustWorkspace(t, os.WriteFile(filepath.Join(root, "keep"), []byte("shared data"), 0644))
-			want := installationRecord{Schema: 2, Product: cfg.Product, Executable: cfg.Executable, Home: cfg.Home, Launcher: cfg.Launcher}
+			active, previous := "", ""
 			if update {
-				want = confirmedPublicationFixture(t, cfg, release)
+				confirmedPublicationFixture(t, cfg, release)
+				active, previous = fixtureActive, fixturePrevious
 			}
 			before := testfixture.SnapshotTree(t, root)
-			want.Pending = "v3.0.0"
-			policy, transport := release(want.Pending)
+			const pending = "v3.0.0"
+			policy, transport := release(pending)
 			requests := 0
 			wrapped := testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				requests++
@@ -104,7 +122,9 @@ func TestInstallationPublication(t *testing.T) {
 				continued = true
 				assertPublicationLocked(t, root)
 				assertPublicationLocked(t, cfg.Home)
-				assertPendingPublication(t, cfg, want)
+				assertPendingPublication(t, cfg, active, previous, pending)
+				want, err := installation.ReadRecord(installation.Layout(cfg))
+				mustWorkspace(t, err)
 				got, status, err := tx.validate(t.Context(), policy)
 				if err != nil || status != RecoveryRequired || got != want {
 					t.Fatalf("under-lock validation = %+v, %v, %v; want pending record", got, status, err)
@@ -115,13 +135,13 @@ func TestInstallationPublication(t *testing.T) {
 			if !continued || requests != 4 {
 				t.Fatalf("continued = %t, requests = %d; want true, 4", continued, requests)
 			}
-			assertPendingPublication(t, cfg, want)
-			version := filepath.Join(cfg.Home, "versions", want.Pending)
+			assertPendingPublication(t, cfg, active, previous, pending)
+			version := filepath.Join(cfg.Home, "versions", pending)
 			testfixture.AssertPreparedNames(t, version, preparedEvidenceDir, "LICENSE", "demo")
 			testfixture.AssertPreparedNames(t, filepath.Join(version, preparedEvidenceDir), preparedManifest, preparedSignature, preparedArchive)
 			got, err := os.ReadFile(filepath.Join(version, "demo"))
 			mustWorkspace(t, err)
-			if !bytes.Equal(got, append(testfixture.SyntheticPreparedExecutable(), want.Pending...)) {
+			if !bytes.Equal(got, append(testfixture.SyntheticPreparedExecutable(), pending...)) {
 				t.Fatal("published executable differs from the signed payload")
 			}
 			if update {
@@ -144,22 +164,16 @@ func TestInstallationPublication(t *testing.T) {
 	}
 }
 
-func assertPendingPublication(t *testing.T, cfg InspectConfig, want installationRecord) {
+func assertPendingPublication(t *testing.T, cfg InspectConfig, active, previous, pending string) {
 	t.Helper()
 	status, err := Inspect(cfg)
 	if err != nil || status != RecoveryRequired {
 		t.Fatalf("Inspect = %v, %v; want RecoveryRequired", status, err)
 	}
-	data, err := os.ReadFile(filepath.Join(cfg.Home, "state", "installation.json"))
-	mustWorkspace(t, err)
-	wantData, err := json.Marshal(want)
-	mustWorkspace(t, err)
-	if !bytes.Equal(data, wantData) {
-		t.Fatalf("record = %s; want %s", data, wantData)
-	}
-	tag := want.Active
+	assertStoredRecordBytes(t, cfg, boundRecordBytes(cfg, active, previous, pending))
+	tag := active
 	if tag == "" {
-		tag = want.Pending
+		tag = pending
 		if _, err := os.Lstat(cfg.Launcher); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("initial launcher must remain absent: %v", err)
 		}
@@ -167,6 +181,15 @@ func assertPendingPublication(t *testing.T, cfg InspectConfig, want installation
 	got, err := os.Readlink(filepath.Join(cfg.Home, "current"))
 	if err != nil || got != "versions/"+tag {
 		t.Fatalf("current = %q, %v; want versions/%s", got, err, tag)
+	}
+}
+
+func assertStoredRecordBytes(t *testing.T, cfg InspectConfig, want string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(cfg.Home, "state", installationRecordName))
+	mustWorkspace(t, err)
+	if string(data) != want {
+		t.Fatalf("record = %s; want %s", data, want)
 	}
 }
 
@@ -250,16 +273,22 @@ func TestInstallationPublicationDownloadCollision(t *testing.T) {
 
 func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 	cfg, release := publicationFixture(t)
-	want := confirmedPublicationFixture(t, cfg, release)
-	want.Pending = "v3.0.0"
-	policy, transport := release(want.Pending)
+	confirmedPublicationFixture(t, cfg, release)
+	const pending = "v3.0.0"
+	policy, transport := release(pending)
 	root := filepath.Dir(cfg.Home)
 	before := testfixture.SnapshotTree(t, root)
-	target := filepath.Join(cfg.Home, "versions", want.Pending)
+	target := filepath.Join(cfg.Home, "versions", pending)
 	var foreign os.FileInfo
+	var intent installation.Record
 	err := withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
+		record, err := installation.ReadRecord(installation.Layout(cfg))
+		if err != nil {
+			return err
+		}
+		intent = record.BeginUpdate(pending)
 		return installation.StageVersion(t.Context(), tx.home, tx.device, policy, installation.RemoteRelease(transport, acquisitionErrors()), acquisitionErrors(), func() error {
-			if err := writeInstallationRecord(cfg, cfg.Home, tx.device, want); err != nil {
+			if err := writeInstallationRecord(cfg, cfg.Home, tx.device, intent); err != nil {
 				return err
 			}
 			mustWorkspace(t, os.Mkdir(target, 0700))
@@ -271,7 +300,7 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 	var linkErr *os.LinkError
 	if !errors.As(err, &linkErr) || linkErr.Op != "publish installation entry exclusively" ||
 		filepath.Dir(filepath.Dir(linkErr.Old)) != cfg.Home || !strings.HasPrefix(filepath.Base(filepath.Dir(linkErr.Old)), ".skeleupdate-") ||
-		filepath.Base(linkErr.Old) != want.Pending || linkErr.New != target || linkErr.Err != syscall.EEXIST {
+		filepath.Base(linkErr.Old) != pending || linkErr.New != target || linkErr.Err != syscall.EEXIST {
 		t.Fatalf("post-intent publication = %v; want exclusive rename LinkError to %q", err, target)
 	}
 	got, err := os.Lstat(target)
@@ -280,11 +309,12 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 		t.Fatal("foreign destination was replaced")
 	}
 	testfixture.AssertPreparedNames(t, target)
-	state, err := readInspectionRecord(cfg)
+	state, err := installation.ReadRecord(installation.Layout(cfg))
 	mustWorkspace(t, err)
-	if state != want {
-		t.Fatalf("record = %+v; want pending intent %+v", state, want)
+	if state != intent {
+		t.Fatalf("record = %+v; want pending intent %+v", state, intent)
 	}
+	assertStoredRecordBytes(t, cfg, boundRecordBytes(cfg, fixtureActive, fixturePrevious, pending))
 	after := testfixture.SnapshotTree(t, root)
 	delete(after, target)
 	delete(after, filepath.Join(cfg.Home, "state", installationRecordName))
@@ -298,27 +328,28 @@ func TestInstallationPublicationContinuationFailure(t *testing.T) {
 	for _, name := range []string{"initial", "update"} {
 		t.Run(name, func(t *testing.T) {
 			cfg, release := publicationFixture(t)
-			want := installationRecord{Schema: 2, Product: cfg.Product, Executable: cfg.Executable, Home: cfg.Home, Launcher: cfg.Launcher}
+			active, previous := "", ""
 			if name == "update" {
-				want = confirmedPublicationFixture(t, cfg, release)
+				confirmedPublicationFixture(t, cfg, release)
+				active, previous = fixtureActive, fixturePrevious
 			}
-			want.Pending = "v3.0.0"
-			policy, transport := release(want.Pending)
+			const pending = "v3.0.0"
+			policy, transport := release(pending)
 			root := filepath.Dir(cfg.Home)
 			failure := errors.New("synthetic continuation failure")
-			var pending map[string]string
+			var snapshot map[string]string
 			err := withInstallationPublication(t.Context(), cfg, policy, nil, transport, func(*lockedInstallation) error {
 				assertPublicationLocked(t, root)
 				assertPublicationLocked(t, cfg.Home)
-				assertPendingPublication(t, cfg, want)
-				pending = testfixture.SnapshotTree(t, root)
+				assertPendingPublication(t, cfg, active, previous, pending)
+				snapshot = testfixture.SnapshotTree(t, root)
 				return failure
 			})
 			if !errors.Is(err, failure) {
 				t.Fatalf("publication = %v; want continuation failure", err)
 			}
 			mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(*lockedInstallation) error {
-				if !reflect.DeepEqual(pending, testfixture.SnapshotTree(t, root)) {
+				if !reflect.DeepEqual(snapshot, testfixture.SnapshotTree(t, root)) {
 					t.Fatal("failed continuation changed the pending installation")
 				}
 				return nil

@@ -19,14 +19,14 @@ func inspectLocalInstallation(cfg InspectConfig) (InstallationInfo, bool, error)
 	if err != nil {
 		return InstallationInfo{}, false, err
 	}
-	info := InstallationInfo{Status: status, ActiveTag: record.Active, PreviousTag: record.Previous}
-	return info, status == Managed && record.usesBoundFormat(), nil
+	info := InstallationInfo{Status: status, ActiveTag: record.Active(), PreviousTag: record.Previous()}
+	return info, status == Managed && record.UsesBoundFormat(), nil
 }
 
 // classifyInstallation returns the record only for a coherent managed layout
 // or transition, so callers work from the same read as the layout checks.
-func classifyInstallation(cfg InspectConfig) (InstallationStatus, installationRecord, error) {
-	var empty installationRecord
+func classifyInstallation(cfg InspectConfig) (InstallationStatus, installation.Record, error) {
+	var empty installation.Record
 	home, err := installation.InspectLocation(cfg.Home, nil)
 	if err != nil {
 		return 0, empty, err
@@ -57,10 +57,10 @@ func classifyInstallation(cfg InspectConfig) (InstallationStatus, installationRe
 		}
 	}
 
-	state, err := readInspectionRecord(cfg)
+	state, err := installation.ReadRecord(installation.Layout(cfg))
 	// A missing launcher is inconsistent unless the record establishes an
 	// initial publication. An unreadable record cannot establish one.
-	if launcher == nil && (err != nil || state.Active != "") {
+	if launcher == nil && (err != nil || state.Active() != "") {
 		return Inconsistent, empty, nil
 	}
 	if err != nil {
@@ -74,9 +74,9 @@ func classifyInstallation(cfg InspectConfig) (InstallationStatus, installationRe
 	if err != nil {
 		return 0, empty, err
 	}
-	activeCurrent := state.Active != "" && target == filepath.Join("versions", state.Active)
-	pendingCurrent := state.Pending != "" && target == filepath.Join("versions", state.Pending)
-	rollbackCurrent := state.Rollback && target == filepath.Join("versions", state.Previous)
+	activeCurrent := state.Active() != "" && target == filepath.Join("versions", state.Active())
+	pendingCurrent := state.Pending() != "" && target == filepath.Join("versions", state.Pending())
+	rollbackCurrent := state.RollbackPending() && target == filepath.Join("versions", state.Previous())
 	if !activeCurrent && !pendingCurrent && !rollbackCurrent {
 		return Inconsistent, empty, nil
 	}
@@ -84,21 +84,21 @@ func classifyInstallation(cfg InspectConfig) (InstallationStatus, installationRe
 	if _, err := installation.Entry(versions, os.ModeDir); err != nil {
 		return 0, empty, err
 	}
-	for _, tag := range []string{state.Active, state.Previous} {
+	for _, tag := range []string{state.Active(), state.Previous()} {
 		if tag != "" {
 			if err := installation.InspectVersion(versions, tag, cfg.Executable, false); err != nil {
 				return 0, empty, err
 			}
 		}
 	}
-	if state.Pending != "" {
+	if state.Pending() != "" {
 		// A schema 2 update records intent before publishing the version. An
 		// occupied but invalid version is not equivalent to an absent version.
-		if err := installation.InspectVersion(versions, state.Pending, cfg.Executable, state.usesBoundFormat() && activeCurrent); err != nil {
+		if err := installation.InspectVersion(versions, state.Pending(), cfg.Executable, state.UsesBoundFormat() && activeCurrent); err != nil {
 			return 0, empty, err
 		}
 	}
-	if state.Pending != "" || state.Rollback {
+	if state.Pending() != "" || state.RollbackPending() {
 		return RecoveryRequired, state, nil
 	}
 	return Managed, state, nil

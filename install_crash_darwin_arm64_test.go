@@ -104,10 +104,10 @@ func TestInstallationCrashRecovery(t *testing.T) {
 			if status, err := Inspect(cfg.InspectConfig); err != nil || status != tc.status {
 				t.Fatalf("Inspect at interruption = %v, %v; want %v", status, err, tc.status)
 			}
-			var record installationRecord
+			var record installation.Record
 			var current os.FileInfo
 			if tc.status != Absent {
-				record, err = readInspectionRecord(cfg.InspectConfig)
+				record, err = installation.ReadRecord(installation.Layout(cfg.InspectConfig))
 				mustWorkspace(t, err)
 				active, previous := "", ""
 				if !tc.initial {
@@ -116,7 +116,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				if tc.boundary == "update_confirmed" {
 					active, previous = crashTarget, crashActive
 				}
-				if record.Active != active || record.Previous != previous || record.Pending != tc.pending {
+				if record.Active() != active || record.Previous() != previous || record.Pending() != tc.pending {
 					t.Fatalf("interrupted record = %+v; want %q/%q/%q", record, active, previous, tc.pending)
 				}
 				current, err = os.Lstat(currentPath)
@@ -174,7 +174,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 					t.Fatalf("Recover #%d = %v; want %v", attempt, err, tc.wantErr)
 				}
 				if attempt == 1 && tc.wantErr == nil && tc.status == RecoveryRequired {
-					assertActivationConfirmed(t, cfg.InspectConfig, record, before, tc.boundary == "update_intent")
+					assertActivationConfirmed(t, cfg.InspectConfig, record.Active(), record.Previous(), record.Pending(), before, tc.boundary == "update_intent")
 					before = testfixture.SnapshotTree(t, root)
 				} else if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 					t.Fatalf("Recover #%d modified a confirmed, ambiguous or absent installation", attempt)

@@ -1,7 +1,6 @@
 package skeleupdate
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,16 +15,10 @@ const installationRecordName = "installation.json"
 // The caller holds exclusion and has validated the state directory and any
 // record being replaced. Once renamed, a record is never rolled back here, even
 // if the parent sync fails; the next operation must inspect the visible state.
-func persistInstallationRecord(cfg InspectConfig, dir *os.File, record installationRecord) (err error) {
-	if record.Schema != 2 || !record.validFor(cfg) {
-		return installation.ErrLayout
-	}
-	data, err := json.Marshal(record)
+func persistInstallationRecord(cfg InspectConfig, dir *os.File, record installation.Record) (err error) {
+	data, err := record.EncodeForStorage(installation.Layout(cfg), &ErrInvalidConfig)
 	if err != nil {
 		return err
-	}
-	if len(data) > installationRecordLimit {
-		return fmt.Errorf("skeleupdate: installation record exceeds %d bytes: %w", installationRecordLimit, ErrInvalidConfig)
 	}
 	tmp, err := os.CreateTemp(dir.Name(), ".installation-")
 	if err != nil {

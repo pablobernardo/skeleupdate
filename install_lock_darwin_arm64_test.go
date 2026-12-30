@@ -3,7 +3,6 @@
 package skeleupdate
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -45,11 +44,11 @@ func TestInstallationPublicationContention(t *testing.T) {
 
 func TestInstallationPublicationValidatesUnpublishedIntent(t *testing.T) {
 	cfg, release := publicationFixture(t)
-	state := confirmedPublicationFixture(t, cfg, release)
-	state.Pending = "v3.0.0"
-	data, err := json.Marshal(state)
+	confirmedPublicationFixture(t, cfg, release)
+	data := boundRecordBytes(cfg, fixtureActive, fixturePrevious, "v3.0.0")
+	mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "state", "installation.json"), []byte(data), 0600))
+	state, err := installation.ReadRecord(installation.Layout(cfg))
 	mustWorkspace(t, err)
-	mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "state", "installation.json"), data, 0600))
 	root := filepath.Dir(cfg.Home)
 	before := testfixture.SnapshotTree(t, root)
 	policy, _ := release("v4.0.0")

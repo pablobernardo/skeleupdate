@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -39,9 +40,9 @@ func TestRollbackCrashRecovery(t *testing.T) {
 			mustWorkspace(t, err)
 			originalRecord, err := os.Lstat(recordPath)
 			mustWorkspace(t, err)
-			wantRecord, err := readInspectionRecord(cfg.InspectConfig)
+			wantRecord, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
 			mustWorkspace(t, err)
-			wantRecord.Rollback = true
+			wantRecord = wantRecord.BeginRollback()
 
 			kill := startInstallationCrashChild(t, tc.boundary, crashChildFixture{Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey})
 			info, err := InspectInstallation(cfg.InspectConfig)
@@ -49,10 +50,12 @@ func TestRollbackCrashRecovery(t *testing.T) {
 			if err != nil || info != want {
 				t.Fatalf("InspectInstallation at interruption = %+v, %v; want %+v", info, err, want)
 			}
-			record, err := readInspectionRecord(cfg.InspectConfig)
+			record, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
 			if err != nil || record != wantRecord {
 				t.Fatalf("interrupted record = %+v, %v; want %+v", record, err, wantRecord)
 			}
+			wantData := boundRecordBytes(cfg.InspectConfig, rollbackSecond, rollbackFirst, "")
+			assertStoredRecordBytes(t, cfg.InspectConfig, strings.TrimSuffix(wantData, "}")+`,"rollback":true}`)
 			if got, err := os.Readlink(currentPath); err != nil || got != "versions/"+tc.current {
 				t.Fatalf("interrupted current = %q, %v; want versions/%s", got, err, tc.current)
 			}

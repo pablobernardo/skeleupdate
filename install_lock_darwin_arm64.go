@@ -76,11 +76,11 @@ func withLockedInstallation(ctx context.Context, cfg InspectConfig, use func(*lo
 }
 
 // validate checks both layout and evidence for normal installation.
-func (tx *lockedInstallation) validate(ctx context.Context, policy installation.PreparedPolicy) (installationRecord, InstallationStatus, error) {
+func (tx *lockedInstallation) validate(ctx context.Context, policy installation.PreparedPolicy) (installation.Record, InstallationStatus, error) {
 	return tx.validateForActivation(ctx, policy, false)
 }
 
-func (tx *lockedInstallation) validateForActivation(ctx context.Context, policy installation.PreparedPolicy, recovering bool) (_ installationRecord, _ InstallationStatus, err error) {
+func (tx *lockedInstallation) validateForActivation(ctx context.Context, policy installation.PreparedPolicy, recovering bool) (_ installation.Record, _ InstallationStatus, err error) {
 	record, status, versions, err := tx.validateLayout(policy)
 	if err != nil || status == Absent {
 		return record, status, err
@@ -88,7 +88,7 @@ func (tx *lockedInstallation) validateForActivation(ctx context.Context, policy 
 	defer func() { err = errors.Join(err, versions.Close()) }()
 	// Only Recover may reconcile rollback intent. Install must reject the
 	// layout before attempting to authenticate any of its versions.
-	if record.Rollback && !recovering {
+	if record.RollbackPending() && !recovering {
 		return record, 0, installation.ErrLayout
 	}
 	if err := tx.reauthorizeVersions(ctx, versions, policy, record); err != nil {
@@ -100,8 +100,8 @@ func (tx *lockedInstallation) validateForActivation(ctx context.Context, policy 
 // validateLayout applies the physical and inspection checks without granting
 // mutation authority. The caller owns the returned descriptor when non-nil
 // and must use it only within the locked transaction.
-func (tx *lockedInstallation) validateLayout(policy installation.PreparedPolicy) (_ installationRecord, _ InstallationStatus, _ *os.File, err error) {
-	var record installationRecord
+func (tx *lockedInstallation) validateLayout(policy installation.PreparedPolicy) (_ installation.Record, _ InstallationStatus, _ *os.File, err error) {
+	var record installation.Record
 	cfg := tx.cfg
 	if policy.Product != cfg.Product || policy.Executable != cfg.Executable || policy.AssetName == nil {
 		return record, 0, nil, ErrInvalidConfig
@@ -139,21 +139,21 @@ func (tx *lockedInstallation) validateLayout(policy installation.PreparedPolicy)
 	if status != Managed && status != RecoveryRequired {
 		return record, 0, nil, installation.ErrLayout
 	}
-	if !record.usesBoundFormat() || record.Active != "" && record.Pending != "" &&
-		semver.Compare(release.FullVersion(record.Pending), release.FullVersion(record.Active)) <= 0 {
+	if !record.UsesBoundFormat() || record.Active() != "" && record.Pending() != "" &&
+		semver.Compare(release.FullVersion(record.Pending()), release.FullVersion(record.Active())) <= 0 {
 		return record, 0, nil, installation.ErrLayout
 	}
 	return record, status, versions, nil
 }
 
 // The only optional evidence is for an update whose pending version is absent.
-func (tx *lockedInstallation) reauthorizeVersions(ctx context.Context, versions *os.File, policy installation.PreparedPolicy, record installationRecord) error {
-	for _, tag := range []string{record.Active, record.Previous, record.Pending} {
+func (tx *lockedInstallation) reauthorizeVersions(ctx context.Context, versions *os.File, policy installation.PreparedPolicy, record installation.Record) error {
+	for _, tag := range []string{record.Active(), record.Previous(), record.Pending()} {
 		if tag == "" {
 			continue
 		}
 		tagPolicy := policy.ForInstallationTag(tag)
-		if tag == record.Pending && record.Active != "" {
+		if tag == record.Pending() && record.Active() != "" {
 			vacancy := installation.RequireVacantEntry(versions, tag)
 			if vacancy == nil {
 				if _, err := tagPolicy.ArchiveLimit(acquisitionErrors()); err != nil {
