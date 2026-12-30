@@ -85,8 +85,8 @@ func SamePreparationEntry(path string, want os.FileInfo) error {
 	return nil
 }
 
-// RemovePreparationDir removes a scratch directory only if it and its parent retain their identities.
-func RemovePreparationDir(home string, locked os.FileInfo, dir string, created os.FileInfo) error {
+// removePreparationDir removes a scratch directory only if it and its parent retain their identities.
+func removePreparationDir(home string, locked os.FileInfo, dir string, created os.FileInfo) error {
 	// Do not find a moved directory or touch its replacement. The trusted,
 	// stable parent and exclusion contract covers the check-to-remove interval.
 	if err := SamePreparationEntry(home, locked); err != nil {

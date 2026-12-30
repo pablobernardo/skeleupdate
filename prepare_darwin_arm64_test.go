@@ -227,12 +227,12 @@ func withTestScratch(t *testing.T, cfg InspectConfig, current installation.Prepa
 		if _, _, err := tx.validate(t.Context(), current); err != nil {
 			return err
 		}
-		scratch, err := newInstallationScratch(tx.home, tx.device)
+		scratch, err := installation.NewScratch(tx.home, tx.device)
 		if err != nil {
 			return err
 		}
-		defer func() { err = errors.Join(err, scratch.close()) }()
-		return use(scratch.dir.Name())
+		defer func() { err = errors.Join(err, scratch.Close()) }()
+		return use(scratch.Dir().Name())
 	})
 }
 

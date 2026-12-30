@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"github.com/pablobernardo/skeleupdate/internal/release"
@@ -34,7 +33,7 @@ func withLockedInstallation(ctx context.Context, cfg InspectConfig, use func(*lo
 	}
 	tx := &lockedInstallation{cfg: cfg}
 	homeParentPath := filepath.Dir(cfg.Home)
-	tx.homeParent, err = openInstallationDirectory(homeParentPath)
+	tx.homeParent, err = installation.OpenDirectory(homeParentPath)
 	if err != nil {
 		return err
 	}
@@ -47,19 +46,19 @@ func withLockedInstallation(ctx context.Context, cfg InspectConfig, use func(*lo
 	if err := installation.CheckPreparationEntry(tx.homeParent, info, os.ModeDir, 0700, tx.device); err != nil {
 		return err
 	}
-	if err := lockInstallationDirectory(tx.homeParent); err != nil {
+	if err := installation.LockDirectory(tx.homeParent); err != nil {
 		return err
 	}
 	if err := installation.SamePreparationEntry(homeParentPath, info); err != nil {
 		return err
 	}
-	tx.launcherParent, err = openWritableInstallationDirectory(filepath.Dir(cfg.Launcher), tx.device)
+	tx.launcherParent, err = installation.OpenWritableDirectory(filepath.Dir(cfg.Launcher), tx.device)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, tx.launcherParent.Close()) }()
 
-	tx.home, err = openInstallationDirectory(cfg.Home)
+	tx.home, err = installation.OpenDirectory(cfg.Home)
 	if errors.Is(err, os.ErrNotExist) {
 		return use(tx)
 	}
@@ -67,53 +66,13 @@ func withLockedInstallation(ctx context.Context, cfg InspectConfig, use func(*lo
 		return err
 	}
 	defer func() { err = errors.Join(err, tx.home.Close()) }()
-	if err := lockInstallationDirectory(tx.home); err != nil {
+	if err := installation.LockDirectory(tx.home); err != nil {
 		return err
 	}
-	if err := checkInstallationDirectory(cfg.Home, tx.home, tx.device); err != nil {
+	if err := installation.CheckDirectory(cfg.Home, tx.home, tx.device); err != nil {
 		return err
 	}
 	return use(tx)
-}
-
-func lockInstallationDirectory(f *os.File) error {
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return fmt.Errorf("skeleupdate: lock installation directory %q: %w", f.Name(), err)
-	}
-	return nil
-}
-
-func openInstallationDirectory(path string) (*os.File, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("%q is not a physical directory: %w", path, installation.ErrLayout)
-	}
-	return os.OpenFile(path, installation.PreparationDirFlags, 0)
-}
-
-func openWritableInstallationDirectory(path string, device int32) (*os.File, error) {
-	f, err := openInstallationDirectory(path)
-	if err != nil {
-		return nil, err
-	}
-	if err := checkInstallationDirectory(path, f, device); err != nil {
-		return nil, errors.Join(err, f.Close())
-	}
-	return f, nil
-}
-
-func checkInstallationDirectory(path string, f *os.File, device int32) error {
-	info, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if err := installation.SamePreparationEntry(path, info); err != nil {
-		return err
-	}
-	return installation.CheckPreparationEntry(f, info, os.ModeDir, 0700, device)
 }
 
 // validate checks both layout and evidence for normal installation.
@@ -148,12 +107,12 @@ func (tx *lockedInstallation) validateLayout(policy installation.PreparedPolicy)
 		return record, 0, nil, ErrInvalidConfig
 	}
 	if tx.home == nil {
-		if err := requireInstallationVacancy(tx.launcherParent, filepath.Base(cfg.Launcher)); err != nil {
+		if err := installation.RequireVacantEntry(tx.launcherParent, filepath.Base(cfg.Launcher)); err != nil {
 			return record, 0, nil, fmt.Errorf("skeleupdate: launcher without Home: %w", errors.Join(installation.ErrLayout, err))
 		}
 		return record, Absent, nil, nil
 	}
-	if err := checkInstallationDirectory(cfg.Home, tx.home, tx.device); err != nil {
+	if err := installation.CheckDirectory(cfg.Home, tx.home, tx.device); err != nil {
 		return record, 0, nil, err
 	}
 	if err := installation.ValidatePreparationEntry(filepath.Join(cfg.Home, "state"), os.ModeDir, 0700, tx.device); err != nil {
@@ -164,7 +123,7 @@ func (tx *lockedInstallation) validateLayout(policy installation.PreparedPolicy)
 	}
 	// Preserve physical directory errors before inspection can classify the
 	// layout as inconsistent. Authenticate relative to this same descriptor.
-	versions, err := openWritableInstallationDirectory(filepath.Join(cfg.Home, "versions"), tx.device)
+	versions, err := installation.OpenWritableDirectory(filepath.Join(cfg.Home, "versions"), tx.device)
 	if err != nil {
 		return record, 0, nil, err
 	}
@@ -195,7 +154,7 @@ func (tx *lockedInstallation) reauthorizeVersions(ctx context.Context, versions 
 		}
 		tagPolicy := policy.ForInstallationTag(tag)
 		if tag == record.Pending && record.Active != "" {
-			vacancy := requireInstallationVacancy(versions, tag)
+			vacancy := installation.RequireVacantEntry(versions, tag)
 			if vacancy == nil {
 				if _, err := tagPolicy.ArchiveLimit(acquisitionErrors()); err != nil {
 					return err

@@ -311,9 +311,9 @@ func RetireEvidence(versions *os.File, tag string, device int32) (err error) {
 	return version.Sync()
 }
 
-// SyncPreparedVersion flushes the known files and directories before rename.
+// syncPreparedVersion flushes the known files and directories before rename.
 // The preparation path must already have verified exact entries, modes and bytes.
-func SyncPreparedVersion(parent *os.File, policy PreparedPolicy, device int32) (err error) {
+func syncPreparedVersion(parent *os.File, policy PreparedPolicy, device int32) (err error) {
 	version, _, err := openPreparedEntry(parent, policy.Tag, os.ModeDir, 0700, device)
 	if err != nil {
 		return err

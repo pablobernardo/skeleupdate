@@ -37,12 +37,12 @@ func (tx *lockedInstallation) activate(ctx context.Context, policy installation.
 		return tx.confirmActivation(record)
 	}
 
-	versions, err := openWritableInstallationDirectory(filepath.Join(tx.cfg.Home, "versions"), tx.device)
+	versions, err := installation.OpenWritableDirectory(filepath.Join(tx.cfg.Home, "versions"), tx.device)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, versions.Close()) }()
-	if vacancy := requireInstallationVacancy(versions, record.Pending); vacancy == nil {
+	if vacancy := installation.RequireVacantEntry(versions, record.Pending); vacancy == nil {
 		if !recovering {
 			return installation.ErrLayout
 		}

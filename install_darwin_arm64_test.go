@@ -250,7 +250,7 @@ func TestInstallationRetirementFailureAfterConfirmation(t *testing.T) {
 			t.Fatalf("after publication: got %v; want RecoveryRequired", status)
 		}
 		pending = record
-		versions, err := openWritableInstallationDirectory(filepath.Join(cfg.Home, "versions"), tx.device)
+		versions, err := installation.OpenWritableDirectory(filepath.Join(cfg.Home, "versions"), tx.device)
 		mustWorkspace(t, err)
 		defer func() { mustWorkspace(t, versions.Close()) }()
 		mustWorkspace(t, tx.switchInstallationCurrent(record))

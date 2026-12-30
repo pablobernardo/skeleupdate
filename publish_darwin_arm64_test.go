@@ -224,8 +224,19 @@ func TestInstallationPublicationDownloadCollision(t *testing.T) {
 				}
 				return transport.RoundTrip(req)
 			}), func(*lockedInstallation) error { t.Fatal("failed rename entered continuation"); return nil })
-			if !errors.Is(err, os.ErrExist) {
-				t.Fatalf("publication = %v; want occupied destination", err)
+			if update {
+				var pathErr *os.PathError
+				if !errors.As(err, &pathErr) || pathErr.Op != "require vacant installation entry" ||
+					pathErr.Path != target || pathErr.Err != os.ErrExist {
+					t.Fatalf("publication = %v; want PathError for occupied version %q", err, target)
+				}
+			} else {
+				var linkErr *os.LinkError
+				if !errors.As(err, &linkErr) || linkErr.Op != "publish installation entry exclusively" ||
+					filepath.Dir(linkErr.Old) != root || !strings.HasPrefix(filepath.Base(linkErr.Old), ".skeleupdate-") ||
+					linkErr.New != target || linkErr.Err != syscall.EEXIST {
+					t.Fatalf("publication = %v; want exclusive rename LinkError to %q", err, target)
+				}
 			}
 			got, err := os.Lstat(target)
 			mustWorkspace(t, err)
@@ -258,7 +269,7 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 	target := filepath.Join(cfg.Home, "versions", want.Pending)
 	var foreign os.FileInfo
 	err := withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
-		return stageInstallationVersion(t.Context(), tx.home, tx.device, policy, installation.RemoteRelease(transport, acquisitionErrors()), func() error {
+		return installation.StageVersion(t.Context(), tx.home, tx.device, policy, installation.RemoteRelease(transport, acquisitionErrors()), acquisitionErrors(), func() error {
 			if err := writeInstallationRecord(cfg, cfg.Home, tx.device, want); err != nil {
 				return err
 			}
@@ -269,8 +280,10 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 		})
 	})
 	var linkErr *os.LinkError
-	if !errors.Is(err, os.ErrExist) || !errors.As(err, &linkErr) {
-		t.Fatalf("post-intent publication = %v; want exclusive rename collision", err)
+	if !errors.As(err, &linkErr) || linkErr.Op != "publish installation entry exclusively" ||
+		filepath.Dir(filepath.Dir(linkErr.Old)) != cfg.Home || !strings.HasPrefix(filepath.Base(filepath.Dir(linkErr.Old)), ".skeleupdate-") ||
+		filepath.Base(linkErr.Old) != want.Pending || linkErr.New != target || linkErr.Err != syscall.EEXIST {
+		t.Fatalf("post-intent publication = %v; want exclusive rename LinkError to %q", err, target)
 	}
 	got, err := os.Lstat(target)
 	mustWorkspace(t, err)

@@ -26,7 +26,7 @@ func enrollLocal(ctx context.Context, cfg InstallConfig, tag, directory string) 
 		if tx.home != nil {
 			return fmt.Errorf("skeleupdate: local enrollment requires an absent home: %w", os.ErrExist)
 		}
-		if err := requireInstallationVacancy(tx.launcherParent, filepath.Base(cfg.Launcher)); err != nil {
+		if err := installation.RequireVacantEntry(tx.launcherParent, filepath.Base(cfg.Launcher)); err != nil {
 			return err
 		}
 		return tx.publishInitial(ctx, policy, installation.LocalRelease(directory, acquisitionErrors()), func(tx *lockedInstallation) error {
