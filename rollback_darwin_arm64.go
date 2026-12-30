@@ -5,6 +5,8 @@ package skeleupdate
 import (
 	"context"
 	"errors"
+
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
 // Set only in the isolated crash-test child. Both observations are under lock
@@ -30,7 +32,7 @@ func rollback(ctx context.Context, cfg InstallConfig, fromTag, toTag string) err
 			if status != Managed || record.Previous() == "" || fromTag != record.Active() || toTag != record.Previous() {
 				return ErrRollbackUnavailable
 			}
-			return tx.reauthorizeVersions(ctx, versions, policy, record)
+			return installation.ReauthorizeVersions(ctx, versions, policy, record, acquisitionErrors())
 		}(); err != nil {
 			return err
 		}

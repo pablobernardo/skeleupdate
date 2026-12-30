@@ -14,7 +14,7 @@ import (
 // ancestor proves absence; a dangling or inaccessible parent link does not.
 // Once inside home, do not follow a parent link, even when home was reached
 // using a different spelling of its path.
-func InspectLocation(path string, home os.FileInfo) (os.FileInfo, error) {
+func inspectLocation(path string, home os.FileInfo) (os.FileInfo, error) {
 	parts := strings.Split(path[1:], "/") // already a clean absolute Unix path
 	parent, physical := "/", "/"
 	insideHome := home != nil && home.Name() == "/"
@@ -132,7 +132,7 @@ func inspectLinkedParent(parent, link string, home os.FileInfo) (string, bool, e
 	return parent, homeRoot != "", nil
 }
 
-func InspectVersion(versions, tag, executable string, allowAbsent bool) error {
+func inspectVersion(versions, tag, executable string, allowAbsent bool) error {
 	dir := filepath.Join(versions, tag)
 	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {

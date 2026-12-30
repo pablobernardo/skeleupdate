@@ -91,7 +91,7 @@ func (tx *lockedInstallation) validateForActivation(ctx context.Context, policy 
 	if record.RollbackPending() && !recovering {
 		return record, 0, installation.ErrLayout
 	}
-	if err := tx.reauthorizeVersions(ctx, versions, policy, record); err != nil {
+	if err := installation.ReauthorizeVersions(ctx, versions, policy, record, acquisitionErrors()); err != nil {
 		return record, 0, err
 	}
 	return record, status, nil
@@ -132,42 +132,16 @@ func (tx *lockedInstallation) validateLayout(policy installation.PreparedPolicy)
 			err = errors.Join(err, versions.Close())
 		}
 	}()
-	status, record, err := classifyInstallation(cfg)
+	status, record, err := installation.Classify(installation.Layout(cfg))
 	if err != nil {
 		return record, 0, nil, err
 	}
-	if status != Managed && status != RecoveryRequired {
+	if status != installation.Managed && status != installation.RecoveryRequired {
 		return record, 0, nil, installation.ErrLayout
 	}
 	if !record.UsesBoundFormat() || record.Active() != "" && record.Pending() != "" &&
 		semver.Compare(release.FullVersion(record.Pending()), release.FullVersion(record.Active())) <= 0 {
 		return record, 0, nil, installation.ErrLayout
 	}
-	return record, status, versions, nil
-}
-
-// The only optional evidence is for an update whose pending version is absent.
-func (tx *lockedInstallation) reauthorizeVersions(ctx context.Context, versions *os.File, policy installation.PreparedPolicy, record installation.Record) error {
-	for _, tag := range []string{record.Active(), record.Previous(), record.Pending()} {
-		if tag == "" {
-			continue
-		}
-		tagPolicy := policy.ForInstallationTag(tag)
-		if tag == record.Pending() && record.Active() != "" {
-			vacancy := installation.RequireVacantEntry(versions, tag)
-			if vacancy == nil {
-				if _, err := tagPolicy.ArchiveLimit(acquisitionErrors()); err != nil {
-					return err
-				}
-				continue // Inspect already required current to select Active.
-			}
-			if !errors.Is(vacancy, os.ErrExist) {
-				return vacancy
-			}
-		}
-		if err := installation.ReauthorizeVersion(ctx, versions, tagPolicy, acquisitionErrors()); err != nil {
-			return fmt.Errorf("skeleupdate: reauthorize version %q: %w", tag, err)
-		}
-	}
-	return ctx.Err()
+	return record, publicInstallationStatus(status), versions, nil
 }
