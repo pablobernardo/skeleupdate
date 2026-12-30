@@ -4,8 +4,6 @@ package skeleupdate
 
 import (
 	"context"
-	"fmt"
-	"os"
 	"path/filepath"
 
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
@@ -23,10 +21,7 @@ func enrollLocal(ctx context.Context, cfg InstallConfig, tag, directory string) 
 		return err
 	}
 	return withLockedInstallation(ctx, cfg.InspectConfig, func(tx *lockedInstallation) error {
-		if tx.home != nil {
-			return fmt.Errorf("skeleupdate: local enrollment requires an absent home: %w", os.ErrExist)
-		}
-		if err := installation.RequireVacantEntry(tx.launcherParent, filepath.Base(cfg.Launcher)); err != nil {
+		if err := tx.RequireAbsentHome(); err != nil {
 			return err
 		}
 		return tx.publishInitial(ctx, policy, installation.LocalRelease(directory, acquisitionErrors()), func(tx *lockedInstallation) error {

@@ -378,11 +378,11 @@ func TestInstallationCrashChild(t *testing.T) {
 		}
 		switch boundary {
 		case "initial_launcher":
-			mustWorkspace(t, tx.activateInitialLauncher(false))
+			mustWorkspace(t, tx.ActivateInitialLauncher(false))
 		case "update_switched", "update_confirmed":
 			mustWorkspace(t, tx.switchInstallationCurrent(record))
 			if boundary == "update_confirmed" {
-				mustWorkspace(t, tx.confirmActivation(record))
+				mustWorkspace(t, tx.ConfirmIntent(record))
 			}
 		default:
 			t.Fatalf("did not stop at %q", boundary)

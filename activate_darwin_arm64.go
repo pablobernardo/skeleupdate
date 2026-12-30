@@ -2,20 +2,15 @@ package skeleupdate
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
-	"fmt"
-	"os"
 	"path/filepath"
 
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
-	"golang.org/x/sys/unix"
 )
 
 // activate shares the offline transition between the publication continuation
-// and recovery. The caller holds the parent and Home locks throughout. Home's
-// descriptor may still be named for the private sibling used in enrollment.
-func (tx *lockedInstallation) activate(ctx context.Context, policy installation.PreparedPolicy, recovering bool) (err error) {
+// and recovery. The caller holds the parent and Home locks throughout.
+func (tx *lockedInstallation) activate(ctx context.Context, policy installation.PreparedPolicy, recovering bool) error {
 	record, status, err := tx.validateForActivation(ctx, policy, recovering)
 	if err != nil {
 		return err
@@ -31,126 +26,57 @@ func (tx *lockedInstallation) activate(ctx context.Context, policy installation.
 		return tx.recoverRollback(record)
 	}
 	if record.Active() == "" {
-		if err := tx.activateInitialLauncher(recovering); err != nil {
+		if err := tx.ActivateInitialLauncher(recovering); err != nil {
 			return err
 		}
-		return tx.confirmActivation(record)
+		return tx.ConfirmIntent(record)
 	}
-
-	versions, err := installation.OpenWritableDirectory(filepath.Join(tx.cfg.Home, "versions"), tx.device)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, versions.Close()) }()
-	if vacancy := installation.RequireVacantEntry(versions, record.Pending()); vacancy == nil {
+	if err := tx.switchInstallationCurrent(record); err != nil {
+		if err != errUnpublishedUpdate {
+			return err
+		}
 		if !recovering {
 			return installation.ErrLayout
 		}
-		// The validator requires current to select Active when Pending is
-		// absent. Cancel only the intent, never adopt or delete staging.
-		return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record.CancelIntent())
-	} else if !errors.Is(vacancy, os.ErrExist) {
-		return vacancy
+		// Cancel only the intent, never adopt or delete staging.
+		return tx.CancelIntent(record)
 	}
-	// Publication may have stopped after the exclusive version rename but
-	// before syncing this directory.
-	if err := versions.Sync(); err != nil {
-		return err
-	}
-	if err := tx.switchInstallationCurrent(record); err != nil {
-		return err
-	}
-	return tx.confirmAndRetireActivation(versions, record)
+	return tx.confirmAndRetireActivation(record)
 }
 
-func (tx *lockedInstallation) confirmAndRetireActivation(versions *os.File, record installation.Record) error {
-	if err := tx.confirmActivation(record); err != nil {
+func (tx *lockedInstallation) confirmAndRetireActivation(record installation.Record) error {
+	if err := tx.ConfirmIntent(record); err != nil {
 		return err
 	}
 	if record.Previous() != "" {
-		if err := installation.RetireEvidence(versions, record.Previous(), tx.device); err != nil {
-			return fmt.Errorf("skeleupdate: activation confirmed; retire evidence for %q: %w", record.Previous(), err)
-		}
+		return tx.RetireSupersededEvidence(record)
 	}
 	return nil
-}
-
-func (tx *lockedInstallation) activateInitialLauncher(recovering bool) error {
-	// Recovery may have arrived after Home was renamed but before its parent
-	// was synced. Make that boundary precede publication of the launcher.
-	if err := tx.homeParent.Sync(); err != nil {
-		return err
-	}
-	parent := int(tx.launcherParent.Fd())
-	name := filepath.Base(tx.cfg.Launcher)
-	target := filepath.Join(tx.cfg.Home, "current", tx.cfg.Executable)
-	err := unix.Symlinkat(target, parent, name)
-	if recovering && errors.Is(err, os.ErrExist) {
-		buf := make([]byte, len(target)+1)
-		n, readErr := unix.Readlinkat(parent, name, buf)
-		if readErr != nil {
-			return fmt.Errorf("skeleupdate: read existing launcher: %w", readErr)
-		}
-		if string(buf[:n]) != target {
-			return installation.ErrLayout
-		}
-		err = nil
-	}
-	if err != nil {
-		return &os.LinkError{Op: "create installation launcher", Old: target, New: tx.cfg.Launcher, Err: err}
-	}
-	// Also sync when recovering an exact launcher left by an interrupted call.
-	return tx.launcherParent.Sync()
 }
 
 // recoverRollback never makes the switch: only a caller with an explicit
 // pair may do that. Recovery preserves whichever verified side is visible.
 func (tx *lockedInstallation) recoverRollback(record installation.Record) error {
-	current, err := os.Readlink(filepath.Join(tx.cfg.Home, "current"))
+	current, err := tx.RollbackCurrent(record)
 	if err != nil {
 		return err
 	}
 	switch current {
 	case filepath.Join("versions", record.Active()):
-		return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record.CancelIntent())
+		return tx.CancelIntent(record)
 	case filepath.Join("versions", record.Previous()):
-		return tx.confirmActivation(record)
+		return tx.ConfirmIntent(record)
 	default:
 		return installation.ErrLayout
 	}
 }
 
-func (tx *lockedInstallation) switchInstallationCurrent(record installation.Record) error {
-	tag := record.Pending()
-	if record.RollbackPending() {
-		tag = record.Previous()
-	}
-	target := filepath.Join("versions", tag)
-	current, err := os.Readlink(filepath.Join(tx.cfg.Home, "current"))
-	if err != nil {
-		return err
-	}
-	if current == target {
-		return nil
-	}
-	if current != filepath.Join("versions", record.Active()) {
-		return installation.ErrLayout
-	}
-	fd := int(tx.home.Fd())
-	tmp := ".current-" + rand.Text()
-	if err := unix.Symlinkat(target, fd, tmp); err != nil {
-		return fmt.Errorf("skeleupdate: stage current link: %w", err)
-	}
-	if err := unix.Renameat(fd, tmp, fd, "current"); err != nil {
-		return errors.Join(fmt.Errorf("skeleupdate: replace current link: %w", err), unix.Unlinkat(fd, tmp, 0))
-	}
-	return nil
-}
+var errUnpublishedUpdate = errors.New("skeleupdate: pending version not yet published")
 
-func (tx *lockedInstallation) confirmActivation(record installation.Record) error {
-	// Sync Home even on resumption, when this call did not replace current.
-	if err := tx.home.Sync(); err != nil {
-		return err
+func (tx *lockedInstallation) switchInstallationCurrent(record installation.Record) error {
+	present, err := tx.SwitchCurrent(record)
+	if err == nil && !present {
+		return errUnpublishedUpdate
 	}
-	return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record.ConfirmIntent())
+	return err
 }

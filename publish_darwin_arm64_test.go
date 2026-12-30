@@ -282,19 +282,18 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 	var foreign os.FileInfo
 	var intent installation.Record
 	err := withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
-		record, err := installation.ReadRecord(installation.Layout(cfg))
+		record, _, err := tx.validate(t.Context(), policy)
 		if err != nil {
 			return err
 		}
 		intent = record.BeginUpdate(pending)
-		return installation.StageVersion(t.Context(), tx.home, tx.device, policy, installation.RemoteRelease(transport, acquisitionErrors()), acquisitionErrors(), func() error {
-			if err := writeInstallationRecord(cfg, cfg.Home, tx.device, intent); err != nil {
-				return err
+		return tx.StageUpdate(t.Context(), installation.RemoteRelease(transport, acquisitionErrors()), func(intentSynced bool) {
+			if !intentSynced {
+				return
 			}
 			mustWorkspace(t, os.Mkdir(target, 0700))
-			var err error
 			foreign, err = os.Lstat(target)
-			return err
+			mustWorkspace(t, err)
 		})
 	})
 	var linkErr *os.LinkError

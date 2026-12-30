@@ -227,7 +227,17 @@ func withTestScratch(t *testing.T, cfg InspectConfig, current installation.Prepa
 		if _, _, err := tx.validate(t.Context(), current); err != nil {
 			return err
 		}
-		scratch, err := installation.NewScratch(tx.home, tx.device)
+		// The fixture borrows exclusion, not the transaction's descriptor.
+		home, err := installation.OpenDirectory(cfg.Home)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, home.Close()) }()
+		info, err := home.Stat()
+		if err != nil {
+			return err
+		}
+		scratch, err := installation.NewScratch(home, installation.PreparationDevice(info))
 		if err != nil {
 			return err
 		}

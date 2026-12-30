@@ -190,18 +190,16 @@ func TestInstallRefusesSignedUnusableRelease(t *testing.T) {
 
 func TestRecoverRefusesCancellationWithAlteredPrevious(t *testing.T) {
 	const first, second, pending = "v1.0.0", "v2.0.0", "v3.0.0"
-	cfg, requests := installFixture(t, "", first, second)
+	cfg, bodies := installReleaseFixture(t, "", first, second, pending)
+	requests := testfixture.ServeInstallReleases(t, bodies)
 	mustWorkspace(t, Install(t.Context(), cfg, first))
 	mustWorkspace(t, Install(t.Context(), cfg, second))
 	testfixture.DenyNetwork(t)
-	mustWorkspace(t, withLockedInstallation(t.Context(), cfg.InspectConfig, func(tx *lockedInstallation) error {
-		record, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
-		if err != nil {
-			return err
-		}
-		// Persist intent without publishing the pending version.
-		return writeInstallationRecord(cfg.InspectConfig, cfg.Home, tx.device, record.BeginUpdate(pending))
-	}))
+	// Interrupt the real writer after intent sync but before version publication.
+	kill := startInstallationCrashChild(t, "update_intent", crashChildFixture{
+		Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey, Releases: bodies,
+	})
+	kill()
 	previous := filepath.Join(cfg.Home, "versions", first, cfg.Executable)
 	original, err := os.ReadFile(previous)
 	mustWorkspace(t, err)
@@ -245,16 +243,13 @@ func TestInstallationRetirementFailureAfterConfirmation(t *testing.T) {
 			t.Fatalf("after publication: got %v; want RecoveryRequired", status)
 		}
 		pending = record
-		versions, err := installation.OpenWritableDirectory(filepath.Join(cfg.Home, "versions"), tx.device)
-		mustWorkspace(t, err)
-		defer func() { mustWorkspace(t, versions.Close()) }()
 		mustWorkspace(t, tx.switchInstallationCurrent(record))
 		// Simulate obsolete evidence becoming unavailable after validation.
 		// Move it aside rather than deleting it; recovery must not touch it.
-		proof := filepath.Join(versions.Name(), record.Previous(), preparedEvidenceDir)
+		proof := filepath.Join(cfg.Home, "versions", record.Previous(), preparedEvidenceDir)
 		mustWorkspace(t, os.Rename(proof, filepath.Join(root, "obsolete-proof")))
 		before = testfixture.SnapshotTree(t, root)
-		return tx.confirmAndRetireActivation(versions, record)
+		return tx.confirmAndRetireActivation(record)
 	})
 	if !errors.Is(err, os.ErrNotExist) || !strings.HasPrefix(err.Error(), `skeleupdate: activation confirmed; retire evidence for "`+crashOldest+`": `) {
 		t.Fatalf("activation = %v; want a post-confirmation error wrapping os.ErrNotExist", err)

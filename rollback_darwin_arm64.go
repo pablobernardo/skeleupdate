@@ -2,12 +2,7 @@
 
 package skeleupdate
 
-import (
-	"context"
-	"errors"
-
-	installation "github.com/pablobernardo/skeleupdate/internal/install"
-)
+import "context"
 
 // Set only in the isolated crash-test child. Both observations are under lock
 // after rollback intent is synced and before it is confirmed.
@@ -19,25 +14,12 @@ var observeRollback func(currentSwitched bool)
 func rollback(ctx context.Context, cfg InstallConfig, fromTag, toTag string) error {
 	policy := cfg.preparedPolicy()
 	return withLockedInstallation(ctx, cfg.InspectConfig, func(tx *lockedInstallation) error {
-		record, status, versions, err := tx.validateLayout(policy)
+		record, err := tx.ValidateRollback(ctx, policy, fromTag, toTag, ErrRollbackUnavailable)
 		if err != nil {
 			return err
 		}
-		if status == Absent {
-			return ErrRollbackUnavailable
-		}
-		// Close the proof directory before any mutation, including on refusal.
-		if err := func() (err error) {
-			defer func() { err = errors.Join(err, versions.Close()) }()
-			if status != Managed || record.Previous() == "" || fromTag != record.Active() || toTag != record.Previous() {
-				return ErrRollbackUnavailable
-			}
-			return installation.ReauthorizeVersions(ctx, versions, policy, record, acquisitionErrors())
-		}(); err != nil {
-			return err
-		}
-		record = record.BeginRollback()
-		if err := writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record); err != nil {
+		record, err = tx.BeginRollback(record)
+		if err != nil {
 			return err
 		}
 		if observeRollback != nil {
@@ -49,6 +31,6 @@ func rollback(ctx context.Context, cfg InstallConfig, fromTag, toTag string) err
 		if observeRollback != nil {
 			observeRollback(true)
 		}
-		return tx.confirmActivation(record)
+		return tx.ConfirmIntent(record)
 	})
 }

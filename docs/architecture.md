@@ -306,10 +306,16 @@ classification without another record read. Constructing or encoding a record
 grants no write authority.
 
 [Administrative reauthorization](../internal/install/reauthorize_darwin_arm64.go)
-uses the versions directory already open in the transaction. The root owns
-the [locked transaction](../install_lock_darwin_arm64.go), including descriptor
-lifetime, lock and authorization order, rollback pair checks, physical record
-writes, pending publication, activation, recovery, and rollback.
+uses the versions directory already open in the transaction. The root
+coordinates publication, activation, recovery, and rollback. The
+[locked transaction](../internal/install/transaction_darwin_arm64.go) owns
+the descriptors, lock order, rollback pair checks and physical record writes.
+It accepts only transitions authorized by the current phase and record.
+
+Copies of the transaction share one lifetime. Overlapping or reentrant calls
+fail with `EWOULDBLOCK`. When the callback returns, the transaction rejects
+new operations with `os.ErrClosed` and waits for any in-flight operation
+before closing directories and releasing locks.
 
 The GitHub adapter stays transport-only and the internal signature verifier
 knows nothing about installation paths. The archive package is limited to
