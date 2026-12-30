@@ -269,6 +269,8 @@ removed. Activation and recovery do not execute files.
 The public Rollback API delegates to the existing locked transaction, which
 matches the exact consumer-approved confirmed and retained release tags
 under lock. A missing or stale confirmed pair returns `ErrRollbackUnavailable`.
+If the caller has set that variable to `nil`, the transaction returns a
+non-nil layout error instead of authorizing a different pair.
 The transaction reauthorizes both versions offline before writing a synced
 rollback intent, then replaces `current` and syncs Home before
 confirming the pair in reverse order. Rollback never retires either proof,
