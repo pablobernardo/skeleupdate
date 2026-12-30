@@ -33,8 +33,12 @@ using the same helper as offline installation verification.
 [internal/archive](../internal/archive/archive.go) validates payload names
 using those same segment rules and parses bounded gzip/USTAR snapshots without
 filesystem access. Staging and offline reauthorization share this parser.
-The root authenticates the bytes before parsing, preserves public errors, and
-owns filesystem safety checks, Mach-O validation, staging and evidence I/O.
+[internal/install](../internal/install) coordinates release authentication for
+preparation and offline reauthorization using the shared verifier. It owns
+physical inspection, workspace and permission checks (including ACLs),
+extraction, Mach-O validation, evidence I/O, and the directory lock and
+exclusive publication primitives. The root supplies the consumer policy and
+public error bindings.
 
 ## From Check to Result
 
@@ -293,11 +297,15 @@ recovery is not authorization to switch versions.
 
 ## UPDATE-003C architecture reassessment
 
-Keep orchestration in the root. Inspection and the locked transaction share
-one record and transition model; pending publication and recovery use the
-same policy, archive parser and evidence checks. Moving the transaction into
-`internal/installation` now would split those invariants across a new
-boundary or require another model. The GitHub adapter stays transport-only
-and the internal signature verifier knows nothing about installation paths.
-The archive package is limited to portable validation and parsing; it does not
-own any installation or transaction state.
+The root still owns the [private installation record](../installation_record.go),
+[layout classification](../installation.go), and orchestration of the
+[locked transaction](../install_lock_darwin_arm64.go), including lock ordering,
+pending publication, activation, recovery and rollback. Inspection and the
+locked transaction share the same record and classifier. The original decision
+kept these together to avoid splitting their invariants across packages or
+duplicating the model.
+
+The GitHub adapter stays transport-only and the internal signature verifier
+knows nothing about installation paths. The archive package is limited to
+portable validation and parsing; it does not own any installation or
+transaction state.
