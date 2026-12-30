@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"aead.dev/minisign"
+	payloadarchive "github.com/pablobernardo/skeleupdate/internal/archive"
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
 )
 
@@ -62,7 +63,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 		{name: "missing notice", missingNotice: true, want: tar.ErrHeader, requests: "MSCA"},
 		{name: "archive exceeds preparation cap by one", large: true, want: ErrDownloadTooLarge, requests: "MSC"},
 		{name: "archive exceeds preparation cap with larger caller limit", large: true, editRelease: func(c *AuthenticatedDownloadConfig) {
-			c.MaxBytes = maxPreparedArchive + 1
+			c.MaxBytes = payloadarchive.MaxCompressedBytes + 1
 		}, want: ErrDownloadTooLarge, requests: "MSC"},
 		{name: "stricter caller limit", editRelease: func(c *AuthenticatedDownloadConfig) { c.MaxBytes = 1 }, want: ErrDownloadTooLarge, requests: "MSC"},
 		{name: "canceled during archive download", want: context.Canceled, requests: "MSCA"},
@@ -130,7 +131,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 			}
 			archiveSize := len(archive)
 			if tc.large {
-				archiveSize = maxPreparedArchive + 1
+				archiveSize = payloadarchive.MaxCompressedBytes + 1
 			}
 
 			ctx, cancel := context.WithCancel(t.Context())

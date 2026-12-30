@@ -16,6 +16,7 @@ import (
 
 	"github.com/pablobernardo/skeleupdate/internal/archive"
 	"github.com/pablobernardo/skeleupdate/internal/authenticity"
+	acquisition "github.com/pablobernardo/skeleupdate/internal/download"
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
@@ -48,13 +49,13 @@ func (p preparedVersionPolicy) archiveLimit() (int64, error) {
 		return 0, ErrInvalidConfig
 	}
 	if r.MaxBytes == 0 {
-		return maxPreparedArchive, nil
+		return archive.MaxCompressedBytes, nil
 	}
-	return min(r.MaxBytes, maxPreparedArchive), nil
+	return min(r.MaxBytes, archive.MaxCompressedBytes), nil
 }
 
 func (p preparedVersionPolicy) payloadNames() (map[string]bool, error) {
-	names, err := preparedPayloadNames(p.executable, p.notices)
+	names, err := installation.PreparedPayloadNames(p.executable, p.notices, acquisitionErrors())
 	for name := range names {
 		if strings.EqualFold(name, preparedEvidenceDir) {
 			return nil, ErrInvalidConfig
@@ -120,7 +121,7 @@ func prepareInstallationVersion(ctx context.Context, workspace string, policy pr
 	if err := os.Mkdir(path, 0700); err != nil {
 		return "", err
 	}
-	snapshot, err := extractPreparedSnapshot(ctx, archive, path, policy.executable, policy.notices)
+	snapshot, err := installation.ExtractPreparedSnapshot(ctx, acquisition.Artifact(archive.Artifact()), path, policy.executable, policy.notices, acquisitionErrors())
 	if err != nil {
 		return "", err
 	}
@@ -154,7 +155,7 @@ func storePreparedEvidence(ctx context.Context, parent *os.File, tag string, pro
 		{Name: preparedSignature, Data: []byte(proof.signature), Mode: 0600},
 		{Name: preparedArchive, Data: snapshot, Mode: 0600},
 	} {
-		if err := writePreparedFile(ctx, int(dir.Fd()), file); err != nil {
+		if err := installation.WritePreparedFile(ctx, int(dir.Fd()), file); err != nil {
 			return fmt.Errorf("retain %q: %w", file.Name, err)
 		}
 	}
@@ -223,7 +224,7 @@ func reauthorizePreparedVersion(ctx context.Context, parent *os.File, policy pre
 	if sha256.Sum256(archive) != digest {
 		return ErrChecksumMismatch
 	}
-	files, err := readPreparedArchive(ctx, archive, expected)
+	files, err := installation.ReadPreparedArchive(ctx, archive, expected, acquisitionErrors())
 	if err != nil {
 		return fmt.Errorf("read retained preparation archive: %w", err)
 	}
