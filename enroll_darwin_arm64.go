@@ -16,7 +16,7 @@ import (
 )
 
 func enrollLocal(ctx context.Context, cfg InstallConfig, tag, directory string) error {
-	if err := checkEvidenceSupport(ctx); err != nil {
+	if err := installation.CheckEvidenceSupport(ctx); err != nil {
 		return err
 	}
 	if cfg.AssetName == nil || directory != filepath.Clean(directory) {
@@ -96,10 +96,10 @@ func readLocalMaterial(ctx context.Context, dir *os.File, name string, limit int
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	f, info, err := openPreparationEntry(dir, name, 0)
+	f, info, err := installation.OpenPreparationEntry(dir, name, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	return readSizedPreparation(ctx, f, info.Size(), limit)
+	return installation.ReadSizedPreparation(ctx, f, info.Size(), limit, acquisitionErrors())
 }

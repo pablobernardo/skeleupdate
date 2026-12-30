@@ -19,9 +19,6 @@ var ErrPreparationChanged = errors.New("skeleupdate: preparation directory ident
 // filesystem access rather than assuming mode bits describe effective access.
 var preparationACL func(int) error
 
-// PreparationACLAvailable reports whether the Darwin ACL bridge is bound.
-func PreparationACLAvailable() bool { return preparationACL != nil }
-
 // ValidatePreparationEntry opens and validates an entry without following its final component.
 func ValidatePreparationEntry(path string, kind, required os.FileMode, device int32) error {
 	before, err := Entry(path, kind)

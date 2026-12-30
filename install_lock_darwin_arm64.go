@@ -25,7 +25,7 @@ type lockedInstallation struct {
 // An enrolling caller locks its private Home
 // inode before publication and keeps it locked through the continuation.
 func withLockedInstallation(ctx context.Context, cfg InspectConfig, use func(*lockedInstallation) error) (err error) {
-	if err := checkEvidenceSupport(ctx); err != nil {
+	if err := installation.CheckEvidenceSupport(ctx); err != nil {
 		return err
 	}
 	if !release.ValidSegment(cfg.Product) || !release.ValidAssetBasename(cfg.Executable) || !cleanAbsolute(cfg.Home) ||

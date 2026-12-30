@@ -5,12 +5,13 @@ package skeleupdate
 import (
 	"context"
 
+	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 )
 
 func install(ctx context.Context, cfg InstallConfig, expected *string, tag string) error {
-	if err := checkEvidenceSupport(ctx); err != nil {
+	if err := installation.CheckEvidenceSupport(ctx); err != nil {
 		return err
 	}
 	if cfg.AssetName == nil {

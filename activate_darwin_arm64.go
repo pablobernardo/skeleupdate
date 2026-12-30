@@ -165,23 +165,23 @@ func (tx *lockedInstallation) confirmActivation(record installationRecord) error
 // Only the Previous authenticated by this transaction can be retired, and
 // only after the new record is synced. Do not rediscover obsolete evidence.
 func retireInstallationEvidence(versions *os.File, tag string, device int32) (err error) {
-	version, _, err := openPreparedEntry(versions, tag, os.ModeDir, 0700, device)
+	version, _, err := installation.OpenPreparedEntry(versions, tag, os.ModeDir, 0700, device)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, version.Close()) }()
-	proof, _, err := openPreparedEntry(version, preparedEvidenceDir, os.ModeDir, 0700, device)
+	proof, _, err := installation.OpenPreparedEntry(version, preparedEvidenceDir, os.ModeDir, 0700, device)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, proof.Close()) }()
 	names := []string{preparedManifest, preparedSignature, preparedArchive}
-	if err := exactPreparedEntries(proof, names...); err != nil {
+	if err := installation.ExactPreparedEntries(proof, names...); err != nil {
 		return err
 	}
 	// Recheck all types, modes and ownership before unlinking any known file.
 	for _, name := range names {
-		f, _, err := openPreparedEntry(proof, name, 0, 0600, device)
+		f, _, err := installation.OpenPreparedEntry(proof, name, 0, 0600, device)
 		if err != nil {
 			return err
 		}

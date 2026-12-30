@@ -73,13 +73,13 @@ func persistInstallationRecord(cfg InspectConfig, dir *os.File, record installat
 // The evidence preparation path already verified exact entries, modes and
 // bytes. Flush only those known entries and their directories before rename.
 func syncInstallationVersion(parent *os.File, policy preparedVersionPolicy, device int32) (err error) {
-	version, _, err := openPreparedEntry(parent, policy.release.Tag, os.ModeDir, 0700, device)
+	version, _, err := installation.OpenPreparedEntry(parent, policy.release.Tag, os.ModeDir, 0700, device)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, version.Close()) }()
 	syncFile := func(dir *os.File, name string, mode os.FileMode) error {
-		f, _, err := openPreparedEntry(dir, name, 0, mode, device)
+		f, _, err := installation.OpenPreparedEntry(dir, name, 0, mode, device)
 		if err != nil {
 			return err
 		}
@@ -93,7 +93,7 @@ func syncInstallationVersion(parent *os.File, policy preparedVersionPolicy, devi
 			return err
 		}
 	}
-	evidence, _, err := openPreparedEntry(version, preparedEvidenceDir, os.ModeDir, 0700, device)
+	evidence, _, err := installation.OpenPreparedEntry(version, preparedEvidenceDir, os.ModeDir, 0700, device)
 	if err != nil {
 		return err
 	}

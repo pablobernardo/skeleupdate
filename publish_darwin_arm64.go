@@ -20,7 +20,7 @@ import (
 // exclusion, allowing later activation without an unlock/relock gap. After
 // any visible commit, an error leaves the published state for reconciliation.
 func withInstallationPublication(ctx context.Context, cfg InspectConfig, policy preparedVersionPolicy, expected *string, transport http.RoundTripper, next func(*lockedInstallation) error) error {
-	if err := checkEvidenceSupport(ctx); err != nil {
+	if err := installation.CheckEvidenceSupport(ctx); err != nil {
 		return err
 	}
 	if _, err := policy.archiveLimit(); err != nil {

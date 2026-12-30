@@ -6,13 +6,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/pablobernardo/skeleupdate/internal/archive"
 	"github.com/pablobernardo/skeleupdate/internal/authenticity"
@@ -82,7 +79,7 @@ func remoteInstallationRelease(transport http.RoundTripper) acquireInstallationR
 // exclusion, and cleanup of the entire workspace on every outcome. No record,
 // launcher or published version is consulted or changed here.
 func prepareInstallationVersion(ctx context.Context, workspace string, policy preparedVersionPolicy, acquire acquireInstallationRelease) (_ string, err error) {
-	if err := checkEvidenceSupport(ctx); err != nil {
+	if err := installation.CheckEvidenceSupport(ctx); err != nil {
 		return "", err
 	}
 	limit, err := policy.archiveLimit()
@@ -137,7 +134,7 @@ func prepareInstallationVersion(ctx context.Context, workspace string, policy pr
 }
 
 func storePreparedEvidence(ctx context.Context, parent *os.File, tag string, proof signedReleaseManifest, snapshot []byte, device int32) (err error) {
-	version, _, err := openPreparedEntry(parent, tag, os.ModeDir, 0700, device)
+	version, _, err := installation.OpenPreparedEntry(parent, tag, os.ModeDir, 0700, device)
 	if err != nil {
 		return err
 	}
@@ -145,7 +142,7 @@ func storePreparedEvidence(ctx context.Context, parent *os.File, tag string, pro
 	if err := unix.Mkdirat(int(version.Fd()), preparedEvidenceDir, 0700); err != nil {
 		return err
 	}
-	dir, _, err := openPreparedEntry(version, preparedEvidenceDir, os.ModeDir, 0700, device)
+	dir, _, err := installation.OpenPreparedEntry(version, preparedEvidenceDir, os.ModeDir, 0700, device)
 	if err != nil {
 		return err
 	}
@@ -167,7 +164,7 @@ func storePreparedEvidence(ctx context.Context, parent *os.File, tag string, pro
 // managed volume, with trusted ancestors and exclusion held through subsequent
 // use. This verifies contents, not freshness or permission to publish/activate.
 func reauthorizePreparedVersion(ctx context.Context, parent *os.File, policy preparedVersionPolicy) (err error) {
-	if err := checkEvidenceSupport(ctx); err != nil {
+	if err := installation.CheckEvidenceSupport(ctx); err != nil {
 		return err
 	}
 	limit, err := policy.archiveLimit()
@@ -186,27 +183,27 @@ func reauthorizePreparedVersion(ctx context.Context, parent *os.File, policy pre
 	if err := installation.CheckPreparationEntry(parent, info, os.ModeDir, 0500, device); err != nil {
 		return err
 	}
-	version, _, err := openPreparedEntry(parent, policy.release.Tag, os.ModeDir, 0700, device)
+	version, _, err := installation.OpenPreparedEntry(parent, policy.release.Tag, os.ModeDir, 0700, device)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, version.Close()) }()
-	if err := exactPreparedEntries(version, append([]string{preparedEvidenceDir, policy.executable}, policy.notices...)...); err != nil {
+	if err := installation.ExactPreparedEntries(version, append([]string{preparedEvidenceDir, policy.executable}, policy.notices...)...); err != nil {
 		return err
 	}
-	dir, _, err := openPreparedEntry(version, preparedEvidenceDir, os.ModeDir, 0700, device)
+	dir, _, err := installation.OpenPreparedEntry(version, preparedEvidenceDir, os.ModeDir, 0700, device)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, dir.Close()) }()
-	if err := exactPreparedEntries(dir, preparedManifest, preparedSignature, preparedArchive); err != nil {
+	if err := installation.ExactPreparedEntries(dir, preparedManifest, preparedSignature, preparedArchive); err != nil {
 		return err
 	}
-	manifest, err := readPreparedEntry(ctx, dir, preparedManifest, 0600, release.MaxChecksumBytes, device)
+	manifest, err := installation.ReadPreparedEntry(ctx, dir, preparedManifest, 0600, release.MaxChecksumBytes, device, acquisitionErrors())
 	if err != nil {
 		return err
 	}
-	signature, err := readPreparedEntry(ctx, dir, preparedSignature, 0600, authenticity.MaxSignatureBytes, device)
+	signature, err := installation.ReadPreparedEntry(ctx, dir, preparedSignature, 0600, authenticity.MaxSignatureBytes, device, acquisitionErrors())
 	if err != nil {
 		return err
 	}
@@ -217,7 +214,7 @@ func reauthorizePreparedVersion(ctx context.Context, parent *os.File, policy pre
 	if err != nil {
 		return err
 	}
-	archive, err := readPreparedEntry(ctx, dir, preparedArchive, 0600, limit, device)
+	archive, err := installation.ReadPreparedEntry(ctx, dir, preparedArchive, 0600, limit, device, acquisitionErrors())
 	if err != nil {
 		return err
 	}
@@ -229,7 +226,7 @@ func reauthorizePreparedVersion(ctx context.Context, parent *os.File, policy pre
 		return fmt.Errorf("read retained preparation archive: %w", err)
 	}
 	for _, file := range files {
-		got, err := readPreparedEntry(ctx, version, file.Name, file.Mode, int64(len(file.Data)), device)
+		got, err := installation.ReadPreparedEntry(ctx, version, file.Name, file.Mode, int64(len(file.Data)), device, acquisitionErrors())
 		if err != nil {
 			return err
 		}
@@ -243,109 +240,4 @@ func reauthorizePreparedVersion(ctx context.Context, parent *os.File, policy pre
 		}
 	}
 	return ctx.Err()
-}
-
-func checkEvidenceSupport(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if !installation.PreparationACLAvailable() || os.Geteuid() == 0 || os.Geteuid() != os.Getuid() || os.Getegid() != os.Getgid() {
-		return errors.ErrUnsupported
-	}
-	return nil
-}
-
-func exactPreparedEntries(dir *os.File, want ...string) error {
-	names, err := dir.Readdirnames(len(want) + 1)
-	if err != nil && err != io.EOF {
-		return err
-	}
-	if len(names) != len(want) {
-		return fmt.Errorf("unexpected entries in %q: %w", dir.Name(), installation.ErrLayout)
-	}
-	for _, name := range names {
-		if !slices.Contains(want, name) {
-			return fmt.Errorf("unexpected entry %q in %q: %w", name, dir.Name(), installation.ErrLayout)
-		}
-	}
-	return nil
-}
-
-func openPreparedEntry(parent *os.File, name string, kind, mode os.FileMode, device int32) (*os.File, os.FileInfo, error) {
-	f, info, err := openPreparationEntry(parent, name, kind)
-	if err != nil {
-		return nil, nil, err
-	}
-	if info.Mode().Perm() != mode || kind == 0 && info.Sys().(*syscall.Stat_t).Nlink != 1 {
-		err = fmt.Errorf("unsafe mode or link count for %q: %w", name, os.ErrPermission)
-	} else {
-		err = installation.CheckPreparationEntry(f, info, kind, mode, device)
-	}
-	if err != nil {
-		return nil, nil, errors.Join(err, f.Close())
-	}
-	return f, info, nil
-}
-
-// Names are single components validated by policy or fixed constants.
-// Reject special files before opening and inspect the opened descriptor too.
-// Never resolve a child through a named parent.
-func openPreparationEntry(parent *os.File, name string, kind os.FileMode) (*os.File, os.FileInfo, error) {
-	pfd := int(parent.Fd())
-	flags := unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC
-	want := uint16(unix.S_IFREG)
-	if kind == os.ModeDir {
-		want = unix.S_IFDIR
-		flags |= unix.O_DIRECTORY
-	}
-	var before unix.Stat_t
-	if err := unix.Fstatat(pfd, name, &before, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		return nil, nil, fmt.Errorf("stat prepared %q: %w", name, err)
-	}
-	if before.Mode&unix.S_IFMT != want {
-		return nil, nil, fmt.Errorf("unexpected type for %q: %w", name, installation.ErrLayout)
-	}
-	fd, err := unix.Openat(pfd, name, flags, 0)
-	if err != nil {
-		return nil, nil, fmt.Errorf("open prepared %q: %w", name, err)
-	}
-	f := os.NewFile(uintptr(fd), name)
-	info, err := f.Stat()
-	if err == nil {
-		stat := info.Sys().(*syscall.Stat_t)
-		if stat.Dev != before.Dev || stat.Ino != before.Ino || stat.Mode&unix.S_IFMT != want {
-			err = fmt.Errorf("%w: %q", installation.ErrPreparationChanged, name)
-		}
-	}
-	if err != nil {
-		return nil, nil, errors.Join(err, f.Close())
-	}
-	return f, info, nil
-}
-
-func readPreparedEntry(ctx context.Context, dir *os.File, name string, mode os.FileMode, limit int64, device int32) (_ []byte, err error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	f, info, err := openPreparedEntry(dir, name, 0, mode, device)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, f.Close()) }()
-	return readSizedPreparation(ctx, f, info.Size(), limit)
-}
-
-func readSizedPreparation(ctx context.Context, f *os.File, size, limit int64) ([]byte, error) {
-	if size > limit {
-		return nil, fmt.Errorf("read prepared %q: %w", f.Name(), ErrDownloadTooLarge)
-	}
-	data := make([]byte, size+1)
-	n, err := io.ReadFull(archive.WithContext(ctx, f), data)
-	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-		return nil, err
-	}
-	if int64(n) != size {
-		return nil, fmt.Errorf("prepared %q changed size: %w", f.Name(), ErrChecksumMismatch)
-	}
-	return data[:n], ctx.Err()
 }
