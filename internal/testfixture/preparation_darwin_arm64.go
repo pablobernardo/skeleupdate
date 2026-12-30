@@ -2,9 +2,11 @@ package testfixture
 
 import (
 	"encoding/binary"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -72,5 +74,22 @@ func AssertPreparationMode(t *testing.T, path string, want os.FileMode) {
 	info, err := os.Lstat(path)
 	if err != nil || info.Mode() != want {
 		t.Fatalf("%q: info %v, err %v; want mode %v", path, info, err, want)
+	}
+}
+
+// AssertInstallationLocked probes for exclusive exclusion using a second descriptor.
+func AssertInstallationLocked(t *testing.T, path string) {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+		t.Fatalf("%q not exclusively locked: %v", path, err)
 	}
 }

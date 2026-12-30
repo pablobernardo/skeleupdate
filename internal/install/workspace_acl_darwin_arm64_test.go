@@ -1,6 +1,6 @@
 //go:build cgo
 
-package skeleupdate
+package install
 
 import (
 	"errors"
@@ -14,7 +14,7 @@ import (
 )
 
 func TestPreparationRejectsInheritedACL(t *testing.T) {
-	cfg, policy := workspaceFixture(t)
+	cfg, policy, _ := workspaceFixture(t)
 	versions := filepath.Join(cfg.Home, "versions")
 	// Inherit a real ACE at mkdir time; production never invokes chmod.
 	out, err := exec.Command("/bin/chmod", "+a", "group:everyone allow list,directory_inherit", versions).CombinedOutput()

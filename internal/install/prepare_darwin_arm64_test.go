@@ -1,6 +1,6 @@
 //go:build cgo
 
-package skeleupdate
+package install
 
 import (
 	"archive/tar"
@@ -19,7 +19,6 @@ import (
 
 	"aead.dev/minisign"
 	payloadarchive "github.com/pablobernardo/skeleupdate/internal/archive"
-	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
@@ -35,7 +34,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 	callbackErr := errors.New("trusted callback failed")
 	for _, tc := range []struct {
 		name, comment, requests  string
-		editRelease              func(*installation.PreparedPolicy)
+		editRelease              func(*PreparedPolicy)
 		editExecutable           func([]byte) []byte
 		want                     error
 		wrongPin, badSignature   bool
@@ -45,41 +44,41 @@ func TestPrepareInstallationVersion(t *testing.T) {
 		{name: "stages signed version", requests: "MSCA"},
 		{name: "callback error", want: callbackErr, requests: "MSCA"},
 		{name: "unsafe existing home", unsafe: true, want: os.ErrPermission},
-		{name: "unmanaged layout", unmanaged: true, want: installation.ErrLayout},
-		{name: "other local product policy", editRelease: func(c *installation.PreparedPolicy) { c.ReleaseProduct = "other" }, want: ErrInvalidConfig},
-		{name: "other signed product", comment: "skeleupdate-v1 github.com/example/tools other " + tag, want: ErrAuthentication, requests: "MSC"},
-		{name: "other signed owner", comment: "skeleupdate-v1 github.com/other/tools demo " + tag, want: ErrAuthentication, requests: "MSC"},
-		{name: "other signed repository", comment: "skeleupdate-v1 github.com/example/other demo " + tag, want: ErrAuthentication, requests: "MSC"},
-		{name: "other signed tag", comment: "skeleupdate-v1 github.com/example/tools demo 3.0.0", want: ErrAuthentication, requests: "MSC"},
-		{name: "wrong pin", wrongPin: true, want: ErrAuthentication, requests: "MSC"},
-		{name: "invalid signature", badSignature: true, want: ErrAuthentication, requests: "MSC"},
-		{name: "other artifact", editRelease: func(c *installation.PreparedPolicy) {
+		{name: "unmanaged layout", unmanaged: true, want: ErrLayout},
+		{name: "other local product policy", editRelease: func(c *PreparedPolicy) { c.ReleaseProduct = "other" }, want: errExtractInvalidConfig},
+		{name: "other signed product", comment: "skeleupdate-v1 github.com/example/tools other " + tag, want: errEvidenceAuthentication, requests: "MSC"},
+		{name: "other signed owner", comment: "skeleupdate-v1 github.com/other/tools demo " + tag, want: errEvidenceAuthentication, requests: "MSC"},
+		{name: "other signed repository", comment: "skeleupdate-v1 github.com/example/other demo " + tag, want: errEvidenceAuthentication, requests: "MSC"},
+		{name: "other signed tag", comment: "skeleupdate-v1 github.com/example/tools demo 3.0.0", want: errEvidenceAuthentication, requests: "MSC"},
+		{name: "wrong pin", wrongPin: true, want: errEvidenceAuthentication, requests: "MSC"},
+		{name: "invalid signature", badSignature: true, want: errEvidenceAuthentication, requests: "MSC"},
+		{name: "other artifact", editRelease: func(c *PreparedPolicy) {
 			c.ArtifactName = "skelefoo_alt_v3.0.0_darwin_arm64.tar.gz"
-		}, want: ErrInvalidConfig},
-		{name: "other platform name", editRelease: func(c *installation.PreparedPolicy) {
+		}, want: errExtractInvalidConfig},
+		{name: "other platform name", editRelease: func(c *PreparedPolicy) {
 			c.ArtifactName = "skelefoo_v3.0.0_linux_arm64.tar.gz"
-		}, want: ErrInvalidConfig},
-		{name: "tampered archive", tampered: true, want: ErrChecksumMismatch, requests: "MSCA"},
+		}, want: errExtractInvalidConfig},
+		{name: "tampered archive", tampered: true, want: errExtractChecksumMismatch, requests: "MSCA"},
 		{name: "missing notice", missingNotice: true, want: tar.ErrHeader, requests: "MSCA"},
-		{name: "archive exceeds preparation cap by one", large: true, want: ErrDownloadTooLarge, requests: "MSC"},
-		{name: "archive exceeds preparation cap with larger caller limit", large: true, editRelease: func(c *installation.PreparedPolicy) {
+		{name: "archive exceeds preparation cap by one", large: true, want: errExtractDownloadTooLarge, requests: "MSC"},
+		{name: "archive exceeds preparation cap with larger caller limit", large: true, editRelease: func(c *PreparedPolicy) {
 			c.MaxBytes = payloadarchive.MaxCompressedBytes + 1
-		}, want: ErrDownloadTooLarge, requests: "MSC"},
-		{name: "stricter caller limit", editRelease: func(c *installation.PreparedPolicy) { c.MaxBytes = 1 }, want: ErrDownloadTooLarge, requests: "MSC"},
+		}, want: errExtractDownloadTooLarge, requests: "MSC"},
+		{name: "stricter caller limit", editRelease: func(c *PreparedPolicy) { c.MaxBytes = 1 }, want: errExtractDownloadTooLarge, requests: "MSC"},
 		{name: "canceled during archive download", want: context.Canceled, requests: "MSCA"},
-		{name: "fat Mach-O", editExecutable: testfixture.EditMachOWord(0, 0xbebafeca), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "x86-64 Mach-O", editExecutable: testfixture.EditMachOWord(4, 0x01000007), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "arm64e Mach-O", editExecutable: testfixture.EditMachOWord(8, 2), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "Mach-O dylib", editExecutable: testfixture.EditMachOWord(12, 6), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "iOS ARM64", editExecutable: testfixture.EditMachOWord(40, 2), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "missing macOS build command", editExecutable: testfixture.EditMachOWord(32, 0x1b), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "truncated Mach-O", editExecutable: func(p []byte) []byte { return p[:40] }, want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "oversized command count", editExecutable: testfixture.EditMachOWord(16, 0xffffffff), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "oversized command", editExecutable: testfixture.EditMachOWord(36, 0xfffffff8), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "oversized build tool count", editExecutable: testfixture.EditMachOWord(52, 0xffffffff), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "fat Mach-O", editExecutable: testfixture.EditMachOWord(0, 0xbebafeca), want: ErrPreparedExecutable, requests: "MSCA"},
+		{name: "x86-64 Mach-O", editExecutable: testfixture.EditMachOWord(4, 0x01000007), want: ErrPreparedExecutable, requests: "MSCA"},
+		{name: "arm64e Mach-O", editExecutable: testfixture.EditMachOWord(8, 2), want: ErrPreparedExecutable, requests: "MSCA"},
+		{name: "Mach-O dylib", editExecutable: testfixture.EditMachOWord(12, 6), want: ErrPreparedExecutable, requests: "MSCA"},
+		{name: "iOS ARM64", editExecutable: testfixture.EditMachOWord(40, 2), want: ErrPreparedExecutable, requests: "MSCA"},
+		{name: "missing macOS build command", editExecutable: testfixture.EditMachOWord(32, 0x1b), want: ErrPreparedExecutable, requests: "MSCA"},
+		{name: "truncated Mach-O", editExecutable: func(p []byte) []byte { return p[:40] }, want: ErrPreparedExecutable, requests: "MSCA"},
+		{name: "oversized command count", editExecutable: testfixture.EditMachOWord(16, 0xffffffff), want: ErrPreparedExecutable, requests: "MSCA"},
+		{name: "oversized command", editExecutable: testfixture.EditMachOWord(36, 0xfffffff8), want: ErrPreparedExecutable, requests: "MSCA"},
+		{name: "oversized build tool count", editExecutable: testfixture.EditMachOWord(52, 0xffffffff), want: ErrPreparedExecutable, requests: "MSCA"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, current := workspaceFixture(t)
+			cfg, current, _ := workspaceFixture(t)
 			root := filepath.Dir(cfg.Home)
 
 			local := cfg
@@ -92,7 +91,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 			before := testfixture.SnapshotTree(t, root)
 			public, private, err := minisign.GenerateEdDSAKey(nil)
 			mustWorkspace(t, err)
-			policy := installation.PreparedPolicy{
+			policy := PreparedPolicy{
 				Product: cfg.Product, Executable: cfg.Executable, AssetName: name,
 				Owner: "example", Repository: "tools", ReleaseProduct: "demo", PublicKey: public.String(),
 				Tag: tag, ArtifactName: expectedName,
@@ -174,7 +173,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 
 			calls := 0
 			err = withTestScratch(t, local, current, func(dir string) error {
-				payload, err := installation.PrepareVersion(ctx, dir, policy, installation.RemoteRelease(transport, acquisitionErrors()), acquisitionErrors())
+				payload, err := PrepareVersion(ctx, dir, policy, RemoteRelease(transport, evidenceTestErrors), evidenceTestErrors)
 				if err != nil {
 					return err
 				}
@@ -187,7 +186,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 				}
 				testfixture.AssertPreparationMode(t, workspace, os.ModeDir|0700)
 				testfixture.AssertPreparationMode(t, payload, os.ModeDir|0700)
-				testfixture.AssertPreparedNames(t, payload, preparedEvidenceDir, "LICENSE", "LICENSE-TEMPLATES", "THIRD_PARTY_NOTICES", cfg.Executable)
+				testfixture.AssertPreparedNames(t, payload, fixtureEvidenceDir, "LICENSE", "LICENSE-TEMPLATES", "THIRD_PARTY_NOTICES", cfg.Executable)
 				for i, entry := range entries {
 					path := filepath.Join(payload, entry.Header.Name)
 					mode := os.FileMode(0600)
@@ -200,7 +199,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 						t.Fatalf("payload %q = %q, %v", path, got, err)
 					}
 				}
-				assertPublicationLocked(t, cfg.Home)
+				testfixture.AssertInstallationLocked(t, cfg.Home)
 				assertWorkspacePreserved(t, cfg, before, dir)
 				return tc.want
 			})
@@ -221,17 +220,27 @@ func TestPrepareInstallationVersion(t *testing.T) {
 }
 
 // Exercise the real lock, validation and scratch lifetime without publishing.
-func withTestScratch(t *testing.T, cfg InspectConfig, current installation.PreparedPolicy, use func(string) error) error {
+func withTestScratch(t *testing.T, cfg Layout, current PreparedPolicy, use func(string) error) error {
 	t.Helper()
-	return withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) (err error) {
-		if _, _, err := tx.validate(t.Context(), current); err != nil {
+	return WithTransaction(t.Context(), cfg, evidenceTestErrors, func(tx Transaction) (err error) {
+		if _, _, err := tx.Validate(t.Context(), current, false); err != nil {
 			return err
 		}
-		scratch, err := installation.NewScratch(tx.home, tx.device)
+		// The fixture borrows exclusion, not the transaction's descriptor.
+		home, err := openDirectory(cfg.Home)
 		if err != nil {
 			return err
 		}
-		defer func() { err = errors.Join(err, scratch.Close()) }()
-		return use(scratch.Dir().Name())
+		defer func() { err = errors.Join(err, home.Close()) }()
+		info, err := home.Stat()
+		if err != nil {
+			return err
+		}
+		scratch, err := newScratch(home, preparationDevice(info))
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, scratch.close()) }()
+		return use(scratch.dir.Name())
 	})
 }

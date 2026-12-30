@@ -45,9 +45,9 @@ func (p PreparedPolicy) ForInstallationTag(tag string) PreparedPolicy {
 	return p
 }
 
-// ArchiveLimit validates release policy and returns the bounded archive limit.
+// archiveLimit validates release policy and returns the bounded archive limit.
 // errs must bind the root sentinel pointers.
-func (p PreparedPolicy) ArchiveLimit(errs download.Errors) (int64, error) {
+func (p PreparedPolicy) archiveLimit(errs download.Errors) (int64, error) {
 	if p.AssetName == nil || !release.ValidSegment(p.Product) || p.ReleaseProduct != p.Product || p.PublicKey == "" ||
 		!release.ValidSegment(p.Owner) || !release.ValidSegment(p.Repository) || !InstallationTag(p.Tag) ||
 		semver.Prerelease(release.FullVersion(p.Tag)) != "" || p.MaxBytes < 0 || !release.ValidAssetBasename(p.ArtifactName) ||
@@ -63,7 +63,7 @@ func (p PreparedPolicy) ArchiveLimit(errs download.Errors) (int64, error) {
 // PreparationLimit validates the release and payload policy and returns the
 // bounded archive limit. errs must bind the root sentinel pointers.
 func (p PreparedPolicy) PreparationLimit(errs download.Errors) (int64, error) {
-	limit, err := p.ArchiveLimit(errs)
+	limit, err := p.archiveLimit(errs)
 	if err != nil {
 		return 0, err
 	}
@@ -128,8 +128,8 @@ func PrepareVersion(ctx context.Context, workspace string, policy PreparedPolicy
 	if err != nil {
 		return "", err
 	}
-	device := PreparationDevice(info)
-	if err := CheckPreparationEntry(parent, info, os.ModeDir, 0700, device); err != nil {
+	device := preparationDevice(info)
+	if err := checkPreparationEntry(parent, info, os.ModeDir, 0700, device); err != nil {
 		return "", err
 	}
 	if info.Mode().Perm() != 0700 {
@@ -198,7 +198,7 @@ func ReauthorizeVersion(ctx context.Context, parent *os.File, policy PreparedPol
 	if err := CheckEvidenceSupport(ctx); err != nil {
 		return err
 	}
-	limit, err := policy.ArchiveLimit(errs)
+	limit, err := policy.archiveLimit(errs)
 	if err != nil {
 		return err
 	}
@@ -210,8 +210,8 @@ func ReauthorizeVersion(ctx context.Context, parent *os.File, policy PreparedPol
 	if err != nil {
 		return err
 	}
-	device := PreparationDevice(info)
-	if err := CheckPreparationEntry(parent, info, os.ModeDir, 0500, device); err != nil {
+	device := preparationDevice(info)
+	if err := checkPreparationEntry(parent, info, os.ModeDir, 0500, device); err != nil {
 		return err
 	}
 	version, _, err := openPreparedEntry(parent, policy.Tag, os.ModeDir, 0700, device)
@@ -265,7 +265,7 @@ func ReauthorizeVersion(ctx context.Context, parent *os.File, policy PreparedPol
 			return fmt.Errorf("verify prepared %q: %w", file.Name, *errs.ChecksumMismatch)
 		}
 		if file.Name == policy.Executable {
-			if err := ValidatePreparedMachO(ctx, bytes.NewReader(got), int64(len(got))); err != nil {
+			if err := validatePreparedMachO(ctx, bytes.NewReader(got), int64(len(got))); err != nil {
 				return fmt.Errorf("validate prepared executable: %w", err)
 			}
 		}
@@ -273,9 +273,9 @@ func ReauthorizeVersion(ctx context.Context, parent *os.File, policy PreparedPol
 	return ctx.Err()
 }
 
-// RetireEvidence removes evidence only for the Previous authenticated by this
+// retireEvidence removes evidence only for the Previous authenticated by this
 // transaction, after the new record is synced. It does not discover obsolete evidence.
-func RetireEvidence(versions *os.File, tag string, device int32) (err error) {
+func retireEvidence(versions *os.File, tag string, device int32) (err error) {
 	version, _, err := openPreparedEntry(versions, tag, os.ModeDir, 0700, device)
 	if err != nil {
 		return err

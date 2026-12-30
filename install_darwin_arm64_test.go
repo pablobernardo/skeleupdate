@@ -190,18 +190,16 @@ func TestInstallRefusesSignedUnusableRelease(t *testing.T) {
 
 func TestRecoverRefusesCancellationWithAlteredPrevious(t *testing.T) {
 	const first, second, pending = "v1.0.0", "v2.0.0", "v3.0.0"
-	cfg, requests := installFixture(t, "", first, second)
+	cfg, bodies := installReleaseFixture(t, "", first, second, pending)
+	requests := testfixture.ServeInstallReleases(t, bodies)
 	mustWorkspace(t, Install(t.Context(), cfg, first))
 	mustWorkspace(t, Install(t.Context(), cfg, second))
 	testfixture.DenyNetwork(t)
-	mustWorkspace(t, withLockedInstallation(t.Context(), cfg.InspectConfig, func(tx *lockedInstallation) error {
-		record, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
-		if err != nil {
-			return err
-		}
-		// Persist intent without publishing the pending version.
-		return writeInstallationRecord(cfg.InspectConfig, cfg.Home, tx.device, record.BeginUpdate(pending))
-	}))
+	// Interrupt the real writer after intent sync but before version publication.
+	kill := startInstallationCrashChild(t, "update_intent", crashChildFixture{
+		Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey, Releases: bodies,
+	})
+	kill()
 	previous := filepath.Join(cfg.Home, "versions", first, cfg.Executable)
 	original, err := os.ReadFile(previous)
 	mustWorkspace(t, err)
@@ -238,23 +236,29 @@ func TestInstallationRetirementFailureAfterConfirmation(t *testing.T) {
 	policy := cfg.preparedPolicy().ForInstallationTag(crashTarget)
 	var before map[string]string
 	var pending installation.Record
-	err := withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, nil, func(tx *lockedInstallation) error {
-		record, status, err := tx.validate(ctx, policy)
+	err := withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, nil, func(tx installation.Transaction) error {
+		record, status, err := tx.Validate(ctx, policy, false)
 		mustWorkspace(t, err)
-		if status != RecoveryRequired {
+		if status != installation.RecoveryRequired {
 			t.Fatalf("after publication: got %v; want RecoveryRequired", status)
 		}
 		pending = record
-		versions, err := installation.OpenWritableDirectory(filepath.Join(cfg.Home, "versions"), tx.device)
-		mustWorkspace(t, err)
-		defer func() { mustWorkspace(t, versions.Close()) }()
-		mustWorkspace(t, tx.switchInstallationCurrent(record))
-		// Simulate obsolete evidence becoming unavailable after validation.
-		// Move it aside rather than deleting it; recovery must not touch it.
-		proof := filepath.Join(versions.Name(), record.Previous(), preparedEvidenceDir)
-		mustWorkspace(t, os.Rename(proof, filepath.Join(root, "obsolete-proof")))
-		before = testfixture.SnapshotTree(t, root)
-		return tx.confirmAndRetireActivation(versions, record)
+		// Activation checks the previous version before the pending one.
+		// Move its proof aside once it has been checked, so only retirement fails.
+		assetName := policy.AssetName
+		policy.AssetName = func(tag, platform string) string {
+			if tag == record.Pending() && before == nil {
+				proof := filepath.Join(cfg.Home, "versions", record.Previous(), preparedEvidenceDir)
+				mustWorkspace(t, os.Rename(proof, filepath.Join(root, "obsolete-proof")))
+				before = testfixture.SnapshotTree(t, root)
+			}
+			return assetName(tag, platform)
+		}
+		err = tx.Activate(ctx, policy, false)
+		if before == nil {
+			t.Fatal("activation did not reach the pending version")
+		}
+		return err
 	})
 	if !errors.Is(err, os.ErrNotExist) || !strings.HasPrefix(err.Error(), `skeleupdate: activation confirmed; retire evidence for "`+crashOldest+`": `) {
 		t.Fatalf("activation = %v; want a post-confirmation error wrapping os.ErrNotExist", err)
@@ -322,4 +326,23 @@ func installReleaseFixture(t *testing.T, defect string, tags ...string) (Install
 		testfixture.AddSignedRelease(t, bodies, private, i, tag, cfg.AssetName(tag, "darwin_arm64"), cfg.Executable, defect)
 	}
 	return cfg, bodies
+}
+
+func TestPreparationErrorBindings(t *testing.T) {
+	errs := publicationErrors().Acquisition
+	for _, tc := range []struct {
+		name      string
+		got, want *error
+	}{
+		{"invalid config", errs.InvalidConfig, &ErrInvalidConfig},
+		{"authentication", errs.Authentication, &ErrAuthentication},
+		{"checksum mismatch", errs.ChecksumMismatch, &ErrChecksumMismatch},
+		{"download too large", errs.DownloadTooLarge, &ErrDownloadTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.got != tc.want {
+				t.Fatalf("preparation errors must refer to the public sentinel (got %p, want %p)", tc.got, tc.want)
+			}
+		})
+	}
 }

@@ -1,9 +1,12 @@
 package testfixture
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -45,7 +48,53 @@ func AddSignedRelease(t *testing.T, bodies map[string][]byte, private minisign.P
 	}
 }
 
+// SignedInstallReleases provides single-release transports signed by one fixture key.
+func SignedInstallReleases(t *testing.T, executable string) (string, func(tag, asset string) http.RoundTripper) {
+	t.Helper()
+	public, private, err := minisign.GenerateEdDSAKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return public.String(), func(tag, asset string) http.RoundTripper {
+		t.Helper()
+		responses := make(map[string][]byte)
+		AddSignedRelease(t, responses, private, 0, tag, asset, executable, "")
+		return InstallReleaseTransport(t, responses)
+	}
+}
+
+// BoundRecordBytes spells out the on-disk contract independently of the codec.
+func BoundRecordBytes(product, home, launcher, executable, active, previous, pending string) string {
+	quote := func(s string) string {
+		data, _ := json.Marshal(s) // Strings are always encodable.
+		return string(data)
+	}
+	data := fmt.Sprintf(`{"schema":2,"product":%s,"home":%s,"launcher":%s,"executable":%s,"active":%s`,
+		quote(product), quote(home), quote(launcher), quote(executable), quote(active))
+	if previous != "" {
+		data += `,"previous":` + quote(previous)
+	}
+	if pending != "" {
+		data += `,"pending":` + quote(pending)
+	}
+	return data + "}"
+}
+
 // InstallAssetName names the demo archive in the synthetic release.
 func InstallAssetName(tag, platform string) string {
 	return "demo_" + tag + "_" + platform + ".tar.gz"
+}
+
+// InstallReleaseTransport serves synthetic release bodies without dialing.
+func InstallReleaseTransport(t *testing.T, responses map[string][]byte) http.RoundTripper {
+	t.Helper()
+	return RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		const base = "https://api.github.com/repos/example/tools/releases/"
+		endpoint, ok := strings.CutPrefix(req.URL.String(), base)
+		body, exists := responses[endpoint]
+		if !ok || !exists {
+			t.Fatalf("unexpected request: %s", req.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
+	})
 }

@@ -83,6 +83,68 @@ func TestRollbackExchange(t *testing.T) {
 	}
 }
 
+func TestRollbackTransactionRejectsObserverReentry(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		switched bool
+	}{
+		{"after intent sync", false},
+		{"after current switch", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			layout, release := publicationFixture(t)
+			confirmedPublicationFixture(t, layout, release)
+			cfg := InstallConfig{InspectConfig: layout}
+			policy, _ := release(fixturePrevious)
+			ctx := t.Context()
+			root := filepath.Dir(cfg.Home)
+			before := testfixture.SnapshotTree(t, root)
+			var observed []bool
+			err := withLockedInstallation(ctx, layout, func(tx installation.Transaction) error {
+				copied := tx
+				return tx.Rollback(ctx, policy, fixtureActive, fixturePrevious, ErrRollbackUnavailable, func(switched bool) {
+					observed = append(observed, switched)
+					if switched != tc.switched {
+						return
+					}
+					want := InstallationInfo{Status: RecoveryRequired, ActiveTag: fixtureActive, PreviousTag: fixturePrevious}
+					if got, err := InspectInstallation(layout); err != nil || got != want {
+						t.Fatalf("observed installation = %+v, %v; want %+v", got, err, want)
+					}
+					currentTag := fixtureActive
+					if switched {
+						currentTag = fixturePrevious
+					}
+					target := filepath.Join("versions", currentTag)
+					if got, err := os.Readlink(filepath.Join(cfg.Home, "current")); err != nil || got != target {
+						t.Fatalf("observed current = %q, %v; want %q", got, err, target)
+					}
+					validate := func() error {
+						// Recovery validation accepts rollback intent when no operation is in flight.
+						record, status, err := copied.Validate(ctx, policy, true)
+						if record != (installation.Record{}) || status != 0 {
+							t.Errorf("overlapping validation returned record %+v and status %v; want zero values", record, status)
+						}
+						return err
+					}
+					assertRollbackRefused(t, cfg, syscall.EWOULDBLOCK, validate)
+					assertRollbackRefused(t, cfg, syscall.EWOULDBLOCK, func() error {
+						done := make(chan error, 1)
+						go func() { done <- validate() }()
+						return <-done
+					})
+				})
+			})
+			mustWorkspace(t, err)
+			if !reflect.DeepEqual(observed, []bool{false, true}) {
+				t.Fatalf("observer calls = %v; want [false true]", observed)
+			}
+			assertRollbackConfirmed(t, cfg, before, fixturePrevious, fixtureActive)
+			assertStoredRecordBytes(t, layout, boundRecordBytes(layout, fixturePrevious, fixtureActive, ""))
+		})
+	}
+}
+
 func TestRollbackConcurrentPair(t *testing.T) {
 	cfg, requests := installFixture(t, "", rollbackFirst, rollbackSecond)
 	mustWorkspace(t, Install(t.Context(), cfg, rollbackFirst))
@@ -304,13 +366,13 @@ func checkRollbackEvidenceFailures(t *testing.T, cfg InstallConfig, run func(Ins
 
 func stageRollbackIntent(t *testing.T, cfg InstallConfig, current string) {
 	t.Helper()
-	mustWorkspace(t, withLockedInstallation(t.Context(), cfg.InspectConfig, func(tx *lockedInstallation) error {
-		record, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
+	mustWorkspace(t, withLockedInstallation(t.Context(), cfg.InspectConfig, func(tx installation.Transaction) error {
+		record, err := tx.ValidateRollback(t.Context(), cfg.preparedPolicy(), rollbackSecond, rollbackFirst, ErrRollbackUnavailable)
 		if err != nil {
 			return err
 		}
-		record = record.BeginRollback()
-		if err := writeInstallationRecord(cfg.InspectConfig, cfg.Home, tx.device, record); err != nil {
+		record, err = tx.BeginRollback(record)
+		if err != nil {
 			return err
 		}
 		if current == record.Active() {

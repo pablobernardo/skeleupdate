@@ -36,9 +36,15 @@ filesystem access. Staging and offline reauthorization share this parser.
 [internal/install](../internal/install) coordinates release authentication for
 preparation and offline reauthorization using the shared verifier. It owns
 physical inspection, workspace and permission checks (including ACLs),
-extraction, Mach-O validation, evidence I/O, and the directory lock and
-exclusive publication primitives. The root supplies the consumer policy and
-public error bindings.
+extraction, Mach-O validation, evidence I/O, and the installation workflow
+from locked preparation and publication through activation, recovery and
+rollback. The root supplies the consumer policy and public error bindings.
+The [Darwin ARM64 entry points](../install_darwin_arm64.go) require cgo and
+exclude iOS. The [transaction adapters](../publish_darwin_arm64.go) retain
+Darwin ARM64 file selection without those extra constraints. Separately,
+[record inspection](../installation.go) is selected on Darwin and Linux;
+the [public inspection functions](../inspect.go) provide the fallback on
+other platforms.
 
 ## From Check to Result
 
@@ -295,7 +301,7 @@ reauthorization before using retained versions, even when the layout is
 structurally coherent. Authenticity alone is not freshness, and crash
 recovery is not authorization to switch versions.
 
-## UPDATE-003C architecture reassessment
+## Installation transaction boundary
 
 [internal/install](../internal/install/installation_record.go) owns the private
 record format, canonical reads, validation, transitions, and storage encoding
@@ -306,10 +312,22 @@ classification without another record read. Constructing or encoding a record
 grants no write authority.
 
 [Administrative reauthorization](../internal/install/reauthorize_darwin_arm64.go)
-uses the versions directory already open in the transaction. The root owns
-the [locked transaction](../install_lock_darwin_arm64.go), including descriptor
-lifetime, lock and authorization order, rollback pair checks, physical record
-writes, pending publication, activation, recovery, and rollback.
+uses the versions directory already open in the transaction. The
+[locked transaction](../internal/install/transaction_darwin_arm64.go) owns
+the descriptors, lock order, rollback pair checks and physical record writes.
+The root binds configuration and public errors without exposing the
+transaction. Publication constructs authenticated remote acquisition and
+reads the public update-error bindings when it classifies a failure.
+Enrollment and update continue from publication into the same
+activation path that Recover uses, with no release and reacquisition of the
+locks. Rollback uses the same current-link switch and intent confirmation
+steps; recovery of rollback intent can confirm or cancel but cannot switch.
+The transaction accepts only transitions authorized by its phase and record.
+
+Copies of the transaction share one lifetime. Overlapping or reentrant calls
+fail with `EWOULDBLOCK`. When the callback returns, the transaction rejects
+new operations with `os.ErrClosed` and waits for any in-flight operation
+before closing directories and releasing locks.
 
 The GitHub adapter stays transport-only and the internal signature verifier
 knows nothing about installation paths. The archive package is limited to

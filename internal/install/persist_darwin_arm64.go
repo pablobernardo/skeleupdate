@@ -1,4 +1,4 @@
-package skeleupdate
+package install
 
 import (
 	"errors"
@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 
-	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"golang.org/x/sys/unix"
 )
 
@@ -15,8 +14,8 @@ const installationRecordName = "installation.json"
 // The caller holds exclusion and has validated the state directory and any
 // record being replaced. Once renamed, a record is never rolled back here, even
 // if the parent sync fails; the next operation must inspect the visible state.
-func persistInstallationRecord(cfg InspectConfig, dir *os.File, record installation.Record) (err error) {
-	data, err := record.EncodeForStorage(installation.Layout(cfg), &ErrInvalidConfig)
+func persistInstallationRecord(cfg Layout, dir *os.File, record Record, invalidConfig *error) (err error) {
+	data, err := record.EncodeForStorage(cfg, invalidConfig)
 	if err != nil {
 		return err
 	}
@@ -31,7 +30,7 @@ func persistInstallationRecord(cfg InspectConfig, dir *os.File, record installat
 	closed, renamed := false, false
 	defer func() {
 		if !renamed {
-			cleanupErr := installation.SamePreparationEntry(tmp.Name(), created)
+			cleanupErr := samePreparationEntry(tmp.Name(), created)
 			if cleanupErr == nil {
 				cleanupErr = os.Remove(tmp.Name())
 			}
@@ -61,4 +60,13 @@ func persistInstallationRecord(cfg InspectConfig, dir *os.File, record installat
 	}
 	renamed = true
 	return dir.Sync()
+}
+
+func writeInstallationRecord(cfg Layout, home string, device int32, record Record, invalidConfig *error) (err error) {
+	dir, err := openWritableDirectory(filepath.Join(home, "state"), device)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, dir.Close()) }()
+	return persistInstallationRecord(cfg, dir, record, invalidConfig)
 }

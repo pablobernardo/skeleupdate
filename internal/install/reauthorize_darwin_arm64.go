@@ -9,20 +9,20 @@ import (
 	"github.com/pablobernardo/skeleupdate/internal/download"
 )
 
-// ReauthorizeVersions checks the registered versions in the borrowed versions
+// reauthorizeVersions checks the registered versions in the borrowed versions
 // directory. The caller retains exclusion and owns closing the directory.
 // Only an update whose pending version is absent may lack pending evidence.
 // errs must bind the root sentinel pointers.
-func ReauthorizeVersions(ctx context.Context, versions *os.File, policy PreparedPolicy, record Record, errs download.Errors) error {
+func reauthorizeVersions(ctx context.Context, versions *os.File, policy PreparedPolicy, record Record, errs download.Errors) error {
 	for _, tag := range []string{record.Active(), record.Previous(), record.Pending()} {
 		if tag == "" {
 			continue
 		}
 		tagPolicy := policy.ForInstallationTag(tag)
 		if tag == record.Pending() && record.Active() != "" {
-			vacancy := RequireVacantEntry(versions, tag)
+			vacancy := requireVacantEntry(versions, tag)
 			if vacancy == nil {
-				if _, err := tagPolicy.ArchiveLimit(errs); err != nil {
+				if _, err := tagPolicy.archiveLimit(errs); err != nil {
 					return err
 				}
 				continue // Classification already required current to select Active.
