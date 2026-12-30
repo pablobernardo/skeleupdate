@@ -48,7 +48,6 @@ const (
 	rollbackIntent
 	cancelIntent
 	confirmIntent
-	retireEvidence
 )
 
 // WithTransaction acquires the parent before observing occupancy, then Home;

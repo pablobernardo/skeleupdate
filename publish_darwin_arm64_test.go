@@ -284,9 +284,8 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 	record, err := installation.ReadRecord(layout)
 	mustWorkspace(t, err)
 	intent := record.BeginUpdate(pending)
-	errs := acquisitionErrors()
-	err = installation.WithPublication(t.Context(), layout, policy, nil, installation.RemoteRelease(transport, errs),
-		errs, &ErrInvalidVersion, &ErrUpdateUnavailable, &ErrActiveChanged, func(intentSynced bool) {
+	err = installation.WithPublication(t.Context(), layout, policy, nil, transport,
+		publicationErrors(), func(intentSynced bool) {
 			if !intentSynced {
 				return
 			}

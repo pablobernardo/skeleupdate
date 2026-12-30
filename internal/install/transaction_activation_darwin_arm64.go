@@ -54,7 +54,17 @@ func (tx *transactionState) activate(ctx context.Context, policy PreparedPolicy,
 		// Cancel only the intent, never adopt or delete staging.
 		return tx.cancelIntent(record)
 	}
-	return tx.confirmActivation(record)
+	if err := tx.confirmIntent(record); err != nil {
+		return err
+	}
+	// The switched update keeps its probed versions directory through
+	// retirement. Only synced confirmation authorizes removing old evidence.
+	if old := record.Previous(); old != "" {
+		if err := RetireEvidence(tx.versions, old, tx.device); err != nil {
+			return fmt.Errorf("skeleupdate: activation confirmed; retire evidence for %q: %w", old, err)
+		}
+	}
+	return nil
 }
 
 // Rollback exchanges the verified, explicitly approved pair. A failure
@@ -136,33 +146,22 @@ func (tx *transactionState) activateInitialLauncher(recovering bool) error {
 
 // recoverRollback reconciles only the visible side of a verified intent.
 func (tx *transactionState) recoverRollback(record Record) error {
-	confirm, err := tx.rollbackCurrent(record)
-	if err != nil {
-		return err
-	}
-	if confirm {
-		return tx.confirmIntent(record)
-	}
-	return tx.cancelIntent(record)
-}
-
-func (tx *transactionState) rollbackCurrent(record Record) (confirm bool, err error) {
 	if tx.record != record || tx.phase != rollbackRecovery {
-		return false, ErrLayout
+		return ErrLayout
 	}
 	current, err := os.Readlink(filepath.Join(tx.cfg.Home, "current"))
 	if err != nil {
-		return false, err
+		return err
 	}
 	switch current {
 	case filepath.Join("versions", record.Active()):
 		tx.phase = cancelIntent
-		return false, nil
+		return tx.cancelIntent(record)
 	case filepath.Join("versions", record.Previous()):
 		tx.phase = confirmIntent
-		return true, nil
+		return tx.confirmIntent(record)
 	default:
-		return false, ErrLayout
+		return ErrLayout
 	}
 }
 
@@ -286,33 +285,5 @@ func (tx *transactionState) confirmIntent(record Record) error {
 	if err := tx.home.Sync(); err != nil {
 		return err
 	}
-	if err := writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record.ConfirmIntent(), tx.errs.InvalidConfig); err != nil {
-		return err
-	}
-	if tx.versions != nil && record.Previous() != "" {
-		tx.phase = retireEvidence
-	}
-	return nil
-}
-
-// confirmActivation confirms a switched update before retiring obsolete evidence.
-func (tx *transactionState) confirmActivation(record Record) error {
-	if err := tx.confirmIntent(record); err != nil {
-		return err
-	}
-	if record.Previous() == "" {
-		return nil
-	}
-	return tx.retireSupersededEvidence(record)
-}
-
-func (tx *transactionState) retireSupersededEvidence(record Record) error {
-	if tx.record != record || tx.phase != retireEvidence {
-		return ErrLayout
-	}
-	tx.phase = unvalidated
-	if err := RetireEvidence(tx.versions, record.Previous(), tx.device); err != nil {
-		return fmt.Errorf("skeleupdate: activation confirmed; retire evidence for %q: %w", record.Previous(), err)
-	}
-	return nil
+	return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record.ConfirmIntent(), tx.errs.InvalidConfig)
 }

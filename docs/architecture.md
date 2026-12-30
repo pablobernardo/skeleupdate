@@ -39,6 +39,12 @@ physical inspection, workspace and permission checks (including ACLs),
 extraction, Mach-O validation, evidence I/O, and the installation workflow
 from locked preparation and publication through activation, recovery and
 rollback. The root supplies the consumer policy and public error bindings.
+The [Darwin ARM64 entry points](../install_darwin_arm64.go) require cgo and
+exclude iOS. The [transaction adapters](../publish_darwin_arm64.go) retain
+Darwin ARM64 file selection without those extra constraints. Separately,
+[record inspection](../installation.go) is selected on Darwin and Linux;
+the [public inspection functions](../inspect.go) provide the fallback on
+other platforms.
 
 ## From Check to Result
 
@@ -310,7 +316,9 @@ uses the versions directory already open in the transaction. The
 [locked transaction](../internal/install/transaction_darwin_arm64.go) owns
 the descriptors, lock order, rollback pair checks and physical record writes.
 The root binds configuration and public errors without exposing the
-transaction. Enrollment and update continue from publication into the same
+transaction. Publication constructs authenticated remote acquisition and
+reads the public update-error bindings when it classifies a failure.
+Enrollment and update continue from publication into the same
 activation path that Recover uses, with no release and reacquisition of the
 locks. Rollback uses the same current-link switch and intent confirmation
 steps; recovery of rollback intent can confirm or cancel but cannot switch.

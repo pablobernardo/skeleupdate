@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 
@@ -13,53 +14,73 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// PublicationErrors binds public acquisition and update failures. Update
+// errors are read at the point of failure, not when the operation begins.
+type PublicationErrors struct {
+	Acquisition download.Errors
+
+	InvalidVersion, UpdateUnavailable, ActiveChanged *error
+}
+
 // WithPublication prepares and publishes a pending version, then runs the
 // optional continuation without releasing either lock. An error after a
 // visible commit leaves that state for recovery.
-func WithPublication(ctx context.Context, cfg Layout, policy PreparedPolicy, expected *string, acquire AcquireRelease, errs download.Errors, invalidVersion, updateUnavailable, activeChanged *error, observe func(bool), next func(Transaction) error) error {
+func WithPublication(ctx context.Context, cfg Layout, policy PreparedPolicy, expected *string, transport http.RoundTripper, errs PublicationErrors, observe func(bool), next func(Transaction) error) error {
 	if err := CheckEvidenceSupport(ctx); err != nil {
 		return err
 	}
-	if _, err := policy.PreparationLimit(errs); err != nil {
+	if _, err := policy.PreparationLimit(errs.Acquisition); err != nil {
 		return err
 	}
 	// Layout checks also run while opening Home, before the callback.
 	// Never classify a later publication or activation failure as ineligibility.
 	authorized := false
-	err := WithTransaction(ctx, cfg, errs, func(tx Transaction) error {
-		record, status, err := tx.Validate(ctx, policy, false)
+	err := WithTransaction(ctx, cfg, errs.Acquisition, func(t Transaction) error {
+		record, status, err := t.Validate(ctx, policy, false)
 		if err != nil {
 			return err
 		}
 		if expected != nil {
 			if status != Managed {
-				return *updateUnavailable
+				return *errs.UpdateUnavailable
 			}
 			if record.Active() != *expected {
-				return *activeChanged
+				return *errs.ActiveChanged
 			}
 		}
-		switch status {
-		case Absent:
-			err = tx.publishEnrollment(ctx, policy, acquire, false)
-		case Managed:
+		if status == Managed {
 			if semver.Compare(release.FullVersion(policy.Tag), release.FullVersion(record.Active())) <= 0 {
-				return fmt.Errorf("skeleupdate: update must be strictly newer than the active version: %w", *invalidVersion)
+				return fmt.Errorf("skeleupdate: update must be strictly newer than the active version: %w", *errs.InvalidVersion)
 			}
 			authorized = true
-			err = tx.stageUpdate(ctx, policy, acquire, observe)
-		default:
-			return ErrLayout
 		}
-		if err != nil || next == nil {
+		if err := t.publishRemote(ctx, policy, transport, observe); err != nil || next == nil {
 			return err
 		}
-		return next(tx)
+		return next(t)
 	})
 	if expected != nil && !authorized && errors.Is(err, ErrLayout) {
-		return errors.Join(*updateUnavailable, err)
+		return errors.Join(*errs.UpdateUnavailable, err)
 	}
 	return err
+}
+
+// publishRemote prepares a release against the validated transaction phase.
+func (t Transaction) publishRemote(ctx context.Context, policy PreparedPolicy, transport http.RoundTripper, observe func(bool)) error {
+	tx, err := t.enter()
+	if err != nil {
+		return err
+	}
+	defer tx.mu.Unlock()
+	acquire := RemoteRelease(transport, tx.errs)
+	switch tx.phase {
+	case absent:
+		return tx.publishEnrollment(ctx, policy, acquire, false)
+	case managed:
+		return tx.stageUpdate(ctx, policy, acquire, observe)
+	default:
+		return ErrLayout
+	}
 }
 
 // Enroll publishes only to an absent installation and activates it under the
@@ -74,15 +95,6 @@ func (t Transaction) Enroll(ctx context.Context, policy PreparedPolicy, acquire 
 		return err
 	}
 	return tx.activate(ctx, policy, false)
-}
-
-func (t Transaction) publishEnrollment(ctx context.Context, policy PreparedPolicy, acquire AcquireRelease, local bool) error {
-	tx, err := t.enter()
-	if err != nil {
-		return err
-	}
-	defer tx.mu.Unlock()
-	return tx.publishEnrollment(ctx, policy, acquire, local)
 }
 
 // publishEnrollment keeps all preparation private until the complete pending
@@ -107,7 +119,7 @@ func (tx *transactionState) publishEnrollment(ctx context.Context, policy Prepar
 		return err
 	}
 	tx.scratch = home
-	dir := home.Dir()
+	dir := home.dir
 	if err := LockDirectory(dir); err != nil {
 		return err
 	}
@@ -122,7 +134,7 @@ func (tx *transactionState) publishEnrollment(ctx context.Context, policy Prepar
 	if policy.Product != tx.cfg.Product || policy.Executable != tx.cfg.Executable {
 		return *tx.errs.InvalidConfig
 	}
-	if err := stageVersion(ctx, dir, tx.device, policy, acquire, tx.errs, nil); err != nil {
+	if err := tx.stageVersion(ctx, dir, policy, acquire, nil); err != nil {
 		return err
 	}
 	tag := policy.Tag
@@ -141,7 +153,7 @@ func (tx *transactionState) publishEnrollment(ctx context.Context, policy Prepar
 	if err := RequireVacantEntry(tx.launcherParent, filepath.Base(tx.cfg.Launcher)); err != nil {
 		return err
 	}
-	if err := home.PublishSibling(filepath.Base(tx.cfg.Home)); err != nil {
+	if err := home.publishSibling(filepath.Base(tx.cfg.Home)); err != nil {
 		return err
 	}
 	tx.home = dir
@@ -176,17 +188,9 @@ func (tx *transactionState) checkEnrollmentNames(scratch string) error {
 
 // stageUpdate ties the intent to the authenticated version staged by the same
 // operation. The existing crash observer runs before and after the intent sync.
-func (t Transaction) stageUpdate(ctx context.Context, policy PreparedPolicy, acquire AcquireRelease, observe func(bool)) error {
-	tx, err := t.enter()
-	if err != nil {
-		return err
-	}
-	defer tx.mu.Unlock()
-	if tx.phase != managed {
-		return ErrLayout
-	}
+func (tx *transactionState) stageUpdate(ctx context.Context, policy PreparedPolicy, acquire AcquireRelease, observe func(bool)) error {
 	tx.phase = unvalidated
-	return stageVersion(ctx, tx.home, tx.device, policy, acquire, tx.errs, func() error {
+	return tx.stageVersion(ctx, tx.home, policy, acquire, func() error {
 		if observe != nil {
 			observe(false)
 		}

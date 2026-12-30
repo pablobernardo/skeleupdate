@@ -7,15 +7,14 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/pablobernardo/skeleupdate/internal/download"
 	"golang.org/x/sys/unix"
 )
 
 // stageVersion keeps release acquisition and the unpublished version out of
 // versions/ until they are ready. For an update, sync the intent before publication.
-// The caller holds exclusion on Home and supplies the root error bindings.
-func stageVersion(ctx context.Context, home *os.File, device int32, policy PreparedPolicy, acquire AcquireRelease, errs download.Errors, intent func() error) (err error) {
-	versions, err := OpenWritableDirectory(filepath.Join(home.Name(), "versions"), device)
+// The transaction holds exclusion on Home and owns the root error bindings.
+func (tx *transactionState) stageVersion(ctx context.Context, home *os.File, policy PreparedPolicy, acquire AcquireRelease, intent func() error) (err error) {
+	versions, err := OpenWritableDirectory(filepath.Join(home.Name(), "versions"), tx.device)
 	if err != nil {
 		return err
 	}
@@ -24,15 +23,15 @@ func stageVersion(ctx context.Context, home *os.File, device int32, policy Prepa
 	if err := RequireVacantEntry(versions, tag); err != nil {
 		return err
 	}
-	scratch, err := NewScratch(home, device)
+	scratch, err := NewScratch(home, tx.device)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, scratch.Close()) }()
-	if _, err := PrepareVersion(ctx, scratch.dir.Name(), policy, acquire, errs); err != nil {
+	if _, err := PrepareVersion(ctx, scratch.dir.Name(), policy, acquire, tx.errs); err != nil {
 		return err
 	}
-	if err := syncPreparedVersion(scratch.dir, policy, device); err != nil {
+	if err := syncPreparedVersion(scratch.dir, policy, tx.device); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -121,9 +120,9 @@ func NewScratch(parent *os.File, device int32) (*Scratch, error) {
 // still denotes the original private path.
 func (s *Scratch) Dir() *os.File { return s.dir }
 
-// PublishSibling renames the private directory exclusively within its parent.
+// publishSibling renames the private directory exclusively within its parent.
 // The caller syncs the parent before allowing the next transition.
-func (s *Scratch) PublishSibling(name string) error {
+func (s *Scratch) publishSibling(name string) error {
 	if err := SamePreparationEntry(s.dir.Name(), s.created); err != nil {
 		return err
 	}

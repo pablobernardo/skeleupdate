@@ -4,6 +4,7 @@ package skeleupdate
 
 import (
 	"context"
+	"path/filepath"
 
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
 	"github.com/pablobernardo/skeleupdate/internal/release"
@@ -27,6 +28,40 @@ func install(ctx context.Context, cfg InstallConfig, expected *string, tag strin
 	policy := cfg.preparedPolicy().ForInstallationTag(tag)
 	return withInstallationPublication(ctx, cfg.InspectConfig, policy, expected, nil, func(tx installation.Transaction) error {
 		return tx.Activate(ctx, policy, false)
+	})
+}
+
+func enrollLocal(ctx context.Context, cfg InstallConfig, tag, directory string) error {
+	if err := installation.CheckEvidenceSupport(ctx); err != nil {
+		return err
+	}
+	if cfg.AssetName == nil || directory != filepath.Clean(directory) {
+		return ErrInvalidConfig
+	}
+	policy := cfg.preparedPolicy().ForInstallationTag(tag)
+	if _, err := policy.PreparationLimit(acquisitionErrors()); err != nil {
+		return err
+	}
+	return withLockedInstallation(ctx, cfg.InspectConfig, func(tx installation.Transaction) error {
+		return tx.Enroll(ctx, policy, installation.LocalRelease(directory, acquisitionErrors()))
+	})
+}
+
+func recoverInstallation(ctx context.Context, cfg InstallConfig) error {
+	policy := cfg.preparedPolicy()
+	return withLockedInstallation(ctx, cfg.InspectConfig, func(tx installation.Transaction) error {
+		return tx.Activate(ctx, policy, true)
+	})
+}
+
+// Set only in the isolated crash-test child. Both observations are under lock
+// after rollback intent is synced and before it is confirmed.
+var observeRollback func(currentSwitched bool)
+
+func rollback(ctx context.Context, cfg InstallConfig, fromTag, toTag string) error {
+	policy := cfg.preparedPolicy()
+	return withLockedInstallation(ctx, cfg.InspectConfig, func(tx installation.Transaction) error {
+		return tx.Rollback(ctx, policy, fromTag, toTag, ErrRollbackUnavailable, observeRollback)
 	})
 }
 
