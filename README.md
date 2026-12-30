@@ -39,6 +39,7 @@ go get github.com/pablobernardo/skeleupdate@v0.6.1
 | Compare with the highest stable release, even if its asset is missing | [Check](#check-for-an-update) returns a status or an error, not an older candidate. |
 | Find the highest newer stable tag with the exact uploaded asset | [FindUpdate](#find-the-highest-newer-release-with-an-asset) can skip a release only after confirming absence. |
 | Inspect an installation before asking for approval | [InspectForUpdate](#inspect-a-managed-installation) reports tags and administrative compatibility, not authority to write. |
+| Validate or authenticate a manifest already in memory | [release](#validate-release-materials-offline) returns the listed artifacts without reading or installing them. |
 | Enroll an empty destination from trusted local materials | [EnrollLocal](#enroll-from-local-release-materials) works offline and never updates. |
 | Allow either remote enrollment or an upgrade to an exact tag | [Install](#install-and-recover-a-managed-installation) does not bind approval to a particular source version. |
 | Upgrade an existing installation from an approved source tag | [Update](#install-and-recover-a-managed-installation) checks the exact pair under lock. |
@@ -243,8 +244,9 @@ the same identity: publish a new tag instead. Use modern prehashed Ed25519
 
 When generating a key with Minisign [2.0.0](https://github.com/jedisct1/minisign/releases/tag/2.0.0)
 or [2.0.1](https://github.com/jedisct1/minisign/releases/tag/2.0.1), use
-`minisign -G -E` to select Ed25519 instead of the SLH-DSA default. The project's
-CLI interoperability tests cover Minisign 0.12 only.
+`minisign -G -E` to select Ed25519 instead of the SLH-DSA default. The
+checked-in signature fixtures use Minisign 0.12; interoperability was also
+checked with Minisign 2.0.1 using a disposable Ed25519 key.
 
 **Consumer:** provide an `AuthenticatedDownloadConfig` containing the ordinary
 `DownloadConfig`, the product token and the independently pinned public key
@@ -270,6 +272,43 @@ Never retry an authentication failure with `Download`.
 For offline consumer tests, pass the selected operations as functions to your
 application code and substitute local results or errors in tests. No global
 transport changes or new interfaces are needed.
+
+## Validate release materials offline
+
+Import `github.com/pablobernardo/skeleupdate/release` from the same Go module.
+This package is new since v0.6.1 and is not included in that release.
+The package works on supplied inputs only: no network, files, subprocesses,
+global configuration or private keys. The root APIs retain their v0.6.0 and
+v0.6.1 behavior; the stricter rules below apply to the offline package.
+
+| Operation | Use it to |
+| --- | --- |
+| `ParseManifest` | Validate the entire `SHA256SUMS` and obtain `Artifact` values (exact `Name` and decoded `SHA256`). Parsing does not establish trust. |
+| `TrustedComment` | Format the exact comment `skeleupdate-v1 github.com/OWNER/REPOSITORY PRODUCT TAG` for signing. Formatting does not sign anything. |
+| `VerifyManifest` | Authenticate the original `SHA256SUMS` bytes against a detached `SHA256SUMS.minisig`, an independently pinned public key, and the expected `Identity`, then parse the manifest. Missing or invalid authentication is an error, never a fallback to parsing. |
+
+- **Bound the reads.** `MaxManifestBytes` is 64 KiB including terminators;
+  `MaxSignatureBytes` is 4 KiB including both comments. When reading from a
+  stream or file, read at most the relevant limit plus one byte and reject
+  excess rather than silently truncating. Pass the original bytes unchanged.
+- **Validate every record.** A nonempty manifest uses 64 hexadecimal digits,
+  two spaces and a printable UTF-8 basename per record (at most 4 KiB,
+  excluding LF). Records use LF; the final LF is optional. Exact names are
+  case-sensitive and unique; `SHA256SUMS` and `SHA256SUMS.minisig` are reserved.
+  Results preserve declaration order, with no partial result on error.
+- **Supply the expected identity and trust independently.** Owner, repository
+  and product are nonempty ASCII segments (letters, digits, dot, underscore
+  or hyphen, but not `.` or `..`). Use a full stable SemVer with a lowercase
+  `v` prefix. Case and build metadata must match exactly. Pass the pinned
+  Minisign Ed25519 key as one canonical base64 line with no newline or comment.
+  Only modern prehashed signatures are accepted; the authenticated trusted
+  comment must match exactly.
+
+`VerifyManifest` authenticates the list, not the local artifact bytes. Select
+an exact basename and hash the bytes you will use against its listed digest.
+A matching hash alone does not authenticate a publisher; even a valid
+signature does not establish freshness or authorize installation.
+See the [offline examples](release/example_test.go).
 
 ## Inspect a managed installation
 

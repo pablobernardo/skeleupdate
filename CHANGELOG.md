@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The new [`release` package](README.md#validate-release-materials-offline)
+  parses and authenticates release manifests offline and formats the exact
+  `skeleupdate-v1` trusted comment. It does not change the root APIs or their
+  historical manifest and tag handling.
+
 ## v0.6.1
 
 - `Rollback` now rejects a mismatched version pair even if the caller has
