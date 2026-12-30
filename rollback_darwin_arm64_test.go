@@ -304,7 +304,7 @@ func checkRollbackEvidenceFailures(t *testing.T, cfg InstallConfig, run func(Ins
 
 func stageRollbackIntent(t *testing.T, cfg InstallConfig, current string) {
 	t.Helper()
-	mustWorkspace(t, withLockedInstallation(t.Context(), cfg.InspectConfig, func(tx *lockedInstallation) error {
+	mustWorkspace(t, withLockedInstallation(t.Context(), cfg.InspectConfig, func(tx installation.Transaction) error {
 		record, err := tx.ValidateRollback(t.Context(), cfg.preparedPolicy(), rollbackSecond, rollbackFirst, ErrRollbackUnavailable)
 		if err != nil {
 			return err

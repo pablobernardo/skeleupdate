@@ -236,20 +236,29 @@ func TestInstallationRetirementFailureAfterConfirmation(t *testing.T) {
 	policy := cfg.preparedPolicy().ForInstallationTag(crashTarget)
 	var before map[string]string
 	var pending installation.Record
-	err := withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, nil, func(tx *lockedInstallation) error {
-		record, status, err := tx.validate(ctx, policy)
+	err := withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, nil, func(tx installation.Transaction) error {
+		record, status, err := tx.Validate(ctx, policy, false)
 		mustWorkspace(t, err)
-		if status != RecoveryRequired {
+		if status != installation.RecoveryRequired {
 			t.Fatalf("after publication: got %v; want RecoveryRequired", status)
 		}
 		pending = record
-		mustWorkspace(t, tx.switchInstallationCurrent(record))
-		// Simulate obsolete evidence becoming unavailable after validation.
-		// Move it aside rather than deleting it; recovery must not touch it.
-		proof := filepath.Join(cfg.Home, "versions", record.Previous(), preparedEvidenceDir)
-		mustWorkspace(t, os.Rename(proof, filepath.Join(root, "obsolete-proof")))
-		before = testfixture.SnapshotTree(t, root)
-		return tx.confirmAndRetireActivation(record)
+		// Activation checks the previous version before the pending one.
+		// Move its proof aside once it has been checked, so only retirement fails.
+		assetName := policy.AssetName
+		policy.AssetName = func(tag, platform string) string {
+			if tag == record.Pending() && before == nil {
+				proof := filepath.Join(cfg.Home, "versions", record.Previous(), preparedEvidenceDir)
+				mustWorkspace(t, os.Rename(proof, filepath.Join(root, "obsolete-proof")))
+				before = testfixture.SnapshotTree(t, root)
+			}
+			return assetName(tag, platform)
+		}
+		err = tx.Activate(ctx, policy, false)
+		if before == nil {
+			t.Fatal("activation did not reach the pending version")
+		}
+		return err
 	})
 	if !errors.Is(err, os.ErrNotExist) || !strings.HasPrefix(err.Error(), `skeleupdate: activation confirmed; retire evidence for "`+crashOldest+`": `) {
 		t.Fatalf("activation = %v; want a post-confirmation error wrapping os.ErrNotExist", err)

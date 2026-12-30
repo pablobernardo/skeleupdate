@@ -21,17 +21,17 @@ func TestInstallationTransactionRejectsRetained(t *testing.T) {
 	policy, _ := release("v3.0.0")
 	root := filepath.Dir(cfg.Home)
 	before := testfixture.SnapshotTree(t, root)
-	var retained lockedInstallation
-	mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
-		retained = *tx
-		_, status, err := retained.validate(t.Context(), policy)
-		if err != nil || status != Managed {
+	var retained installation.Transaction
+	mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(tx installation.Transaction) error {
+		retained = tx
+		_, status, err := retained.Validate(t.Context(), policy, false)
+		if err != nil || status != installation.Managed {
 			t.Fatalf("live copy validation = %v, %v; want Managed", status, err)
 		}
 		return nil
 	}))
-	for _, tx := range []*lockedInstallation{&retained, {}} {
-		if _, _, err := tx.validate(t.Context(), policy); !errors.Is(err, os.ErrClosed) {
+	for _, tx := range []installation.Transaction{retained, {}} {
+		if _, _, err := tx.Validate(t.Context(), policy, false); !errors.Is(err, os.ErrClosed) {
 			t.Errorf("expired or zero transaction validation = %v; want os.ErrClosed", err)
 		}
 	}
@@ -44,11 +44,11 @@ func TestInstallationTransactionRejectsUnboundConfirmation(t *testing.T) {
 	cfg, release := publicationFixture(t)
 	policy, transport := release(activationTag)
 	root := filepath.Dir(cfg.Home)
-	var retained lockedInstallation
+	var retained installation.Transaction
 	var pending installation.Record
-	mustWorkspace(t, withInstallationPublication(t.Context(), cfg, policy, nil, transport, func(tx *lockedInstallation) error {
+	mustWorkspace(t, withInstallationPublication(t.Context(), cfg, policy, nil, transport, func(tx installation.Transaction) error {
 		var err error
-		pending, _, err = tx.validate(t.Context(), policy)
+		pending, _, err = tx.Validate(t.Context(), policy, false)
 		mustWorkspace(t, err)
 		before := testfixture.SnapshotTree(t, root)
 		if err := tx.ConfirmIntent(pending); !errors.Is(err, installation.ErrLayout) {
@@ -66,7 +66,7 @@ func TestInstallationTransactionRejectsUnboundConfirmation(t *testing.T) {
 		if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 			t.Fatal("unbound confirmation changed publication")
 		}
-		retained = *tx
+		retained = tx
 		return nil
 	}))
 	before := testfixture.SnapshotTree(t, root)
@@ -85,7 +85,7 @@ func TestInstallationTransactionRejectsWrongRollbackPairWithoutSentinel(t *testi
 	root := filepath.Dir(cfg.Home)
 	before := testfixture.SnapshotTree(t, root)
 
-	mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
+	mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(tx installation.Transaction) error {
 		record, err := tx.ValidateRollback(t.Context(), policy, fixturePrevious, fixtureActive, nil)
 		if !errors.Is(err, installation.ErrLayout) {
 			t.Errorf("mismatched pair = %v; want ErrLayout", err)
@@ -108,12 +108,12 @@ func TestInstallationTransactionRejectsOverlappingOperations(t *testing.T) {
 	policy, _ := release("v3.0.0")
 	root := filepath.Dir(cfg.Home)
 	before := testfixture.SnapshotTree(t, root)
-	mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
-		copy := *tx
+	mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(tx installation.Transaction) error {
+		copy := tx
 		outer := policy
 		outer.AssetName = func(tag, platform string) string {
 			validate := func() error {
-				_, _, err := copy.validate(t.Context(), policy)
+				_, _, err := copy.Validate(t.Context(), policy, false)
 				return err
 			}
 			if err := validate(); !errors.Is(err, syscall.EWOULDBLOCK) {
@@ -126,8 +126,8 @@ func TestInstallationTransactionRejectsOverlappingOperations(t *testing.T) {
 			}
 			return policy.AssetName(tag, platform)
 		}
-		_, status, err := tx.validate(t.Context(), outer)
-		if err != nil || status != Managed {
+		_, status, err := tx.Validate(t.Context(), outer, false)
+		if err != nil || status != installation.Managed {
 			t.Fatalf("outer validation = %v, %v; want Managed", status, err)
 		}
 		return nil
@@ -156,7 +156,7 @@ func TestInstallationPublicationContention(t *testing.T) {
 			err = withInstallationPublication(t.Context(), cfg, policy, nil, testfixture.RoundTripFunc(func(*http.Request) (*http.Response, error) {
 				t.Fatal("contender attempted a request")
 				return nil, nil
-			}), func(*lockedInstallation) error { t.Fatal("contender entered continuation"); return nil })
+			}), func(installation.Transaction) error { t.Fatal("contender entered continuation"); return nil })
 			if !errors.Is(err, syscall.EWOULDBLOCK) || !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 				t.Fatalf("contention did not refuse without changes: %v", err)
 			}
@@ -174,9 +174,9 @@ func TestInstallationPublicationValidatesUnpublishedIntent(t *testing.T) {
 	root := filepath.Dir(cfg.Home)
 	before := testfixture.SnapshotTree(t, root)
 	policy, _ := release("v4.0.0")
-	mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
-		got, status, err := tx.validate(t.Context(), policy)
-		if err != nil || status != RecoveryRequired || got != state {
+	mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(tx installation.Transaction) error {
+		got, status, err := tx.Validate(t.Context(), policy, false)
+		if err != nil || status != installation.RecoveryRequired || got != state {
 			t.Fatalf("under-lock validation = %+v, %v, %v; want pending record", got, status, err)
 		}
 		return nil
@@ -184,7 +184,7 @@ func TestInstallationPublicationValidatesUnpublishedIntent(t *testing.T) {
 	err = withInstallationPublication(t.Context(), cfg, policy, nil, testfixture.RoundTripFunc(func(*http.Request) (*http.Response, error) {
 		t.Fatal("publication attempted to download with pending intent")
 		return nil, nil
-	}), func(*lockedInstallation) error { t.Fatal("pending state entered continuation"); return nil })
+	}), func(installation.Transaction) error { t.Fatal("pending state entered continuation"); return nil })
 	if !errors.Is(err, installation.ErrLayout) || !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 		t.Fatalf("unexpected result or modified intent: %v", err)
 	}

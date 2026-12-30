@@ -25,15 +25,8 @@ func install(ctx context.Context, cfg InstallConfig, expected *string, tag strin
 		}
 	}
 	policy := cfg.preparedPolicy().ForInstallationTag(tag)
-	return withInstallationPublication(ctx, cfg.InspectConfig, policy, expected, nil, func(tx *lockedInstallation) error {
-		return tx.activate(ctx, policy, false)
-	})
-}
-
-func recoverInstallation(ctx context.Context, cfg InstallConfig) error {
-	policy := cfg.preparedPolicy()
-	return withLockedInstallation(ctx, cfg.InspectConfig, func(tx *lockedInstallation) error {
-		return tx.activate(ctx, policy, true)
+	return withInstallationPublication(ctx, cfg.InspectConfig, policy, expected, nil, func(tx installation.Transaction) error {
+		return tx.Activate(ctx, policy, false)
 	})
 }
 

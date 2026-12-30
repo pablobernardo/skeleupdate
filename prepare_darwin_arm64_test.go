@@ -223,8 +223,8 @@ func TestPrepareInstallationVersion(t *testing.T) {
 // Exercise the real lock, validation and scratch lifetime without publishing.
 func withTestScratch(t *testing.T, cfg InspectConfig, current installation.PreparedPolicy, use func(string) error) error {
 	t.Helper()
-	return withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) (err error) {
-		if _, _, err := tx.validate(t.Context(), current); err != nil {
+	return withLockedInstallation(t.Context(), cfg, func(tx installation.Transaction) (err error) {
+		if _, _, err := tx.Validate(t.Context(), current, false); err != nil {
 			return err
 		}
 		// The fixture borrows exclusion, not the transaction's descriptor.

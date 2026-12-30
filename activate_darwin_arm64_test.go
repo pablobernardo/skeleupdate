@@ -33,7 +33,7 @@ func TestInstallationActivateContinuation(t *testing.T) {
 			var pending map[string]string
 			var launcher, current os.FileInfo
 			var err error
-			mustWorkspace(t, withInstallationPublication(t.Context(), cfg, policy, nil, transport, func(tx *lockedInstallation) error {
+			mustWorkspace(t, withInstallationPublication(t.Context(), cfg, policy, nil, transport, func(tx installation.Transaction) error {
 				assertPublicationLocked(t, root)
 				assertPublicationLocked(t, cfg.Home)
 				assertPendingPublication(t, cfg, active, previous, activationTag)
@@ -44,7 +44,7 @@ func TestInstallationActivateContinuation(t *testing.T) {
 					launcher, err = os.Lstat(cfg.Launcher)
 					mustWorkspace(t, err)
 				}
-				return tx.activate(t.Context(), policy, false)
+				return tx.Activate(t.Context(), policy, false)
 			}))
 			assertActivationConfirmed(t, cfg, active, previous, activationTag, pending, false)
 			assertActivationLinkIdentity(t, filepath.Join(cfg.Home, "current"), current, name == "initial")
@@ -127,8 +127,8 @@ func TestInstallationActivationReconciliation(t *testing.T) {
 				t.Fatal(err)
 			}
 			activate := func() error {
-				return withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
-					return tx.activate(t.Context(), policy, tc.recovering)
+				return withLockedInstallation(t.Context(), cfg, func(tx installation.Transaction) error {
+					return tx.Activate(t.Context(), policy, tc.recovering)
 				})
 			}
 			if err := activate(); !errors.Is(err, tc.want) {

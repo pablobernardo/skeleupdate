@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -9,6 +10,68 @@ import (
 
 	"golang.org/x/sys/unix"
 )
+
+// Activate shares the offline transition between publication and recovery.
+// The parent and Home locks remain held through validation and confirmation.
+func (t Transaction) Activate(ctx context.Context, policy PreparedPolicy, recovering bool) error {
+	record, status, err := t.Validate(ctx, policy, recovering)
+	if err != nil {
+		return err
+	}
+	switch status {
+	case Managed:
+		return nil
+	case RecoveryRequired:
+	default:
+		return ErrLayout
+	}
+	if record.RollbackPending() {
+		return t.recoverRollback(record)
+	}
+	if record.Active() == "" {
+		if err := t.ActivateInitialLauncher(recovering); err != nil {
+			return err
+		}
+		return t.ConfirmIntent(record)
+	}
+	present, err := t.SwitchCurrent(record)
+	if err != nil {
+		return err
+	}
+	if !present {
+		if !recovering {
+			return ErrLayout
+		}
+		// Cancel only the intent, never adopt or delete staging.
+		return t.cancelIntent(record)
+	}
+	return t.confirmActivation(record)
+}
+
+// Rollback exchanges the verified, explicitly approved pair. A failure
+// after intent leaves it for Recover, which will not retry the switch.
+func (t Transaction) Rollback(ctx context.Context, policy PreparedPolicy, from, to string, unavailable error, observe func(bool)) error {
+	record, err := t.ValidateRollback(ctx, policy, from, to, unavailable)
+	if err != nil {
+		return err
+	}
+	record, err = t.BeginRollback(record)
+	if err != nil {
+		return err
+	}
+	if observe != nil {
+		observe(false)
+	}
+	if present, err := t.SwitchCurrent(record); err != nil {
+		return err
+	} else if !present {
+		return ErrLayout
+	}
+	if observe != nil {
+		observe(true)
+	}
+	return t.ConfirmIntent(record)
+}
 
 // ActivateInitialLauncher creates or reconciles the configured launcher.
 func (t Transaction) ActivateInitialLauncher(recovering bool) error {
@@ -52,28 +115,41 @@ func (t Transaction) ActivateInitialLauncher(recovering bool) error {
 	return nil
 }
 
-// RollbackCurrent reports the visible side of a verified rollback intent.
-// Recovery can reconcile that side but cannot authorize a switch.
-func (t Transaction) RollbackCurrent(record Record) (string, error) {
+// recoverRollback reconciles only the visible side of a verified intent.
+func (t Transaction) recoverRollback(record Record) error {
+	confirm, err := t.rollbackCurrent(record)
+	if err != nil {
+		return err
+	}
+	if confirm {
+		return t.ConfirmIntent(record)
+	}
+	return t.cancelIntent(record)
+}
+
+func (t Transaction) rollbackCurrent(record Record) (confirm bool, err error) {
 	tx, err := t.enter()
 	if err != nil {
-		return "", err
+		return false, err
 	}
 	defer tx.mu.Unlock()
 	if tx.record != record || tx.phase != rollbackRecovery {
-		return "", ErrLayout
+		return false, ErrLayout
 	}
 	current, err := os.Readlink(filepath.Join(tx.cfg.Home, "current"))
 	if err != nil {
-		return "", err
+		return false, err
 	}
 	switch current {
 	case filepath.Join("versions", record.Active()):
 		tx.phase = cancelIntent
+		return false, nil
 	case filepath.Join("versions", record.Previous()):
 		tx.phase = confirmIntent
+		return true, nil
+	default:
+		return false, ErrLayout
 	}
-	return current, nil
 }
 
 // BeginRollback syncs intent for the verified, explicitly approved pair.
@@ -161,8 +237,8 @@ func (tx *transactionState) switchInstallationCurrent(record Record) error {
 	return nil
 }
 
-// CancelIntent drops only the validated intent, never staging or versions.
-func (t Transaction) CancelIntent(record Record) error {
+// cancelIntent drops only the validated intent, never staging or versions.
+func (t Transaction) cancelIntent(record Record) error {
 	tx, err := t.enter()
 	if err != nil {
 		return err
@@ -198,8 +274,18 @@ func (t Transaction) ConfirmIntent(record Record) error {
 	return nil
 }
 
-// RetireSupersededEvidence is available only after confirming an update.
-func (t Transaction) RetireSupersededEvidence(record Record) error {
+// confirmActivation confirms a switched update before retiring obsolete evidence.
+func (t Transaction) confirmActivation(record Record) error {
+	if err := t.ConfirmIntent(record); err != nil {
+		return err
+	}
+	if record.Previous() == "" {
+		return nil
+	}
+	return t.retireSupersededEvidence(record)
+}
+
+func (t Transaction) retireSupersededEvidence(record Record) error {
 	tx, err := t.enter()
 	if err != nil {
 		return err

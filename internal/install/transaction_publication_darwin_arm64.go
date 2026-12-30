@@ -7,38 +7,92 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/pablobernardo/skeleupdate/internal/download"
 	"github.com/pablobernardo/skeleupdate/internal/release"
 	"golang.org/x/mod/semver"
 	"golang.org/x/sys/unix"
 )
 
-// RequireAbsentHome checks the enrollment-only precondition under exclusion.
-func (t Transaction) RequireAbsentHome() error {
-	tx, err := t.enter()
-	if err != nil {
+// WithPublication prepares and publishes a pending version, then runs the
+// optional continuation without releasing either lock. An error after a
+// visible commit leaves that state for recovery.
+func WithPublication(ctx context.Context, cfg Layout, policy PreparedPolicy, expected *string, acquire AcquireRelease, errs download.Errors, invalidVersion, updateUnavailable, activeChanged *error, observe func(bool), next func(Transaction) error) error {
+	if err := CheckEvidenceSupport(ctx); err != nil {
 		return err
 	}
-	defer tx.mu.Unlock()
-	if tx.home != nil {
-		return fmt.Errorf("skeleupdate: local enrollment requires an absent home: %w", os.ErrExist)
-	}
-	if err := RequireVacantEntry(tx.launcherParent, filepath.Base(tx.cfg.Launcher)); err != nil {
+	if _, err := policy.PreparationLimit(errs); err != nil {
 		return err
 	}
-	tx.phase = absent
-	return nil
+	// Layout checks also run while opening Home, before the callback.
+	// Never classify a later publication or activation failure as ineligibility.
+	authorized := false
+	err := WithTransaction(ctx, cfg, errs, func(tx Transaction) error {
+		record, status, err := tx.Validate(ctx, policy, false)
+		if err != nil {
+			return err
+		}
+		if expected != nil {
+			if status != Managed {
+				return *updateUnavailable
+			}
+			if record.Active() != *expected {
+				return *activeChanged
+			}
+		}
+		switch status {
+		case Absent:
+			err = tx.publishEnrollment(ctx, policy, acquire, false)
+		case Managed:
+			if semver.Compare(release.FullVersion(policy.Tag), release.FullVersion(record.Active())) <= 0 {
+				return fmt.Errorf("skeleupdate: update must be strictly newer than the active version: %w", *invalidVersion)
+			}
+			authorized = true
+			err = tx.stageUpdate(ctx, policy, acquire, observe)
+		default:
+			return ErrLayout
+		}
+		if err != nil || next == nil {
+			return err
+		}
+		return next(tx)
+	})
+	if expected != nil && !authorized && errors.Is(err, ErrLayout) {
+		return errors.Join(*updateUnavailable, err)
+	}
+	return err
 }
 
-// OpenEnrollment locks and initializes a private sibling Home.
-func (t Transaction) OpenEnrollment() error {
+// Enroll publishes only to an absent installation and activates it under the
+// same exclusion. Its caller supplies the authenticated local acquisition.
+func (t Transaction) Enroll(ctx context.Context, policy PreparedPolicy, acquire AcquireRelease) error {
+	if err := t.publishEnrollment(ctx, policy, acquire, true); err != nil {
+		return err
+	}
+	return t.Activate(ctx, policy, false)
+}
+
+// publishEnrollment keeps all preparation private until the complete pending
+// Home is ready for exclusive publication. The same lock follows that inode.
+func (t Transaction) publishEnrollment(ctx context.Context, policy PreparedPolicy, acquire AcquireRelease, local bool) error {
 	tx, err := t.enter()
 	if err != nil {
 		return err
 	}
 	defer tx.mu.Unlock()
-	if tx.phase != absent || tx.scratch != nil {
+	if local {
+		if tx.home != nil {
+			return fmt.Errorf("skeleupdate: local enrollment requires an absent home: %w", os.ErrExist)
+		}
+		if err := RequireVacantEntry(tx.launcherParent, filepath.Base(tx.cfg.Launcher)); err != nil {
+			return err
+		}
+	} else if tx.phase != absent {
 		return ErrLayout
 	}
+	if tx.scratch != nil {
+		return ErrLayout
+	}
+	tx.phase = unvalidated
 	home, err := NewScratch(tx.homeParent, tx.device)
 	if err != nil {
 		return err
@@ -56,44 +110,13 @@ func (t Transaction) OpenEnrollment() error {
 			return err
 		}
 	}
-	tx.phase = enrollmentOpen
-	return nil
-}
-
-// StageEnrollment prepares the selected version in the private Home.
-func (t Transaction) StageEnrollment(ctx context.Context, policy PreparedPolicy, acquire AcquireRelease) error {
-	tx, err := t.enter()
-	if err != nil {
-		return err
-	}
-	defer tx.mu.Unlock()
-	if tx.phase != enrollmentOpen {
-		return ErrLayout
-	}
 	if policy.Product != tx.cfg.Product || policy.Executable != tx.cfg.Executable {
 		return *tx.errs.InvalidConfig
 	}
-	tx.phase = unvalidated
-	if err := StageVersion(ctx, tx.scratch.Dir(), tx.device, policy, acquire, tx.errs, nil); err != nil {
+	if err := stageVersion(ctx, dir, tx.device, policy, acquire, tx.errs, nil); err != nil {
 		return err
 	}
-	tx.stagedTag, tx.phase = policy.Tag, enrollmentStaged
-	return nil
-}
-
-// WriteInitialIntent syncs the initial record and current link before making Home visible.
-func (t Transaction) WriteInitialIntent() error {
-	tx, err := t.enter()
-	if err != nil {
-		return err
-	}
-	defer tx.mu.Unlock()
-	if tx.phase != enrollmentStaged {
-		return ErrLayout
-	}
-	tx.phase = unvalidated
-	dir := tx.scratch.Dir()
-	tag := tx.stagedTag
+	tag := policy.Tag
 	if err := writeInstallationRecord(tx.cfg, dir.Name(), tx.device, InitialPending(tx.cfg, tag), tx.errs.InvalidConfig); err != nil {
 		return err
 	}
@@ -103,31 +126,16 @@ func (t Transaction) WriteInitialIntent() error {
 	if err := dir.Sync(); err != nil {
 		return err
 	}
-	tx.phase = enrollmentReady
-	return nil
-}
-
-// PublishEnrollment exclusively renames the prepared Home and syncs its parent.
-func (t Transaction) PublishEnrollment(ctx context.Context) error {
-	tx, err := t.enter()
-	if err != nil {
-		return err
-	}
-	defer tx.mu.Unlock()
-	if tx.phase != enrollmentReady {
-		return ErrLayout
-	}
-	tx.phase = unvalidated
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := RequireVacantEntry(tx.launcherParent, filepath.Base(tx.cfg.Launcher)); err != nil {
 		return err
 	}
-	if err := tx.scratch.PublishSibling(filepath.Base(tx.cfg.Home)); err != nil {
+	if err := home.PublishSibling(filepath.Base(tx.cfg.Home)); err != nil {
 		return err
 	}
-	tx.home = tx.scratch.Dir()
+	tx.home = dir
 	return tx.homeParent.Sync()
 }
 
@@ -157,20 +165,19 @@ func (tx *transactionState) checkEnrollmentNames(scratch string) error {
 	return os.Remove(probe)
 }
 
-// StageUpdate ties the intent to the authenticated version staged by the same
+// stageUpdate ties the intent to the authenticated version staged by the same
 // operation. The existing crash observer runs before and after the intent sync.
-func (t Transaction) StageUpdate(ctx context.Context, acquire AcquireRelease, observe func(bool)) error {
+func (t Transaction) stageUpdate(ctx context.Context, policy PreparedPolicy, acquire AcquireRelease, observe func(bool)) error {
 	tx, err := t.enter()
 	if err != nil {
 		return err
 	}
 	defer tx.mu.Unlock()
-	policy := tx.policy
-	if tx.phase != managed || semver.Compare(release.FullVersion(policy.Tag), release.FullVersion(tx.record.Active())) <= 0 {
+	if tx.phase != managed {
 		return ErrLayout
 	}
 	tx.phase = unvalidated
-	return StageVersion(ctx, tx.home, tx.device, policy, acquire, tx.errs, func() error {
+	return stageVersion(ctx, tx.home, tx.device, policy, acquire, tx.errs, func() error {
 		if observe != nil {
 			observe(false)
 		}

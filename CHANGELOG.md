@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `Rollback` now rejects a mismatched version pair even if the caller has
+  reassigned `ErrRollbackUnavailable` to `nil`. In v0.6.0, that configuration
+  could switch the recorded pair and return success. The installation now
+  remains unchanged and `Rollback` returns a non-nil error. Leave exported
+  error variables unchanged and use `errors.Is` to check them.
+
 ## v0.6.0
 
 - [FindUpdate](README.md#find-the-highest-newer-release-with-an-asset) returns

@@ -27,13 +27,11 @@ type transactionState struct {
 	homeParent, launcherParent, home *os.File
 	device                           int32
 	errs                             download.Errors
-	policy                           PreparedPolicy
 
 	record     Record
 	phase      transactionPhase
 	recovering bool
 	scratch    *Scratch
-	stagedTag  string
 	versions   *os.File // Update activation keeps the probed directory through retirement.
 }
 
@@ -43,9 +41,6 @@ const (
 	unvalidated transactionPhase = iota
 	absent
 	managed
-	enrollmentOpen
-	enrollmentStaged
-	enrollmentReady
 	initialIntent
 	updateIntent
 	rollbackRecovery
@@ -212,7 +207,6 @@ func (t Transaction) validate(ctx context.Context, policy PreparedPolicy, recove
 	case unavailable != nil:
 		tx.phase = rollbackAuthorized
 	case status == Managed:
-		tx.policy = policy
 		tx.phase = managed
 	case record.RollbackPending():
 		tx.phase = rollbackRecovery

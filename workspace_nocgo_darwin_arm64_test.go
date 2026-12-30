@@ -19,7 +19,7 @@ func TestPreparationWithoutCGO(t *testing.T) {
 		Home:       filepath.Join(root, "home"),
 		Launcher:   filepath.Join(root, "demo"),
 	}
-	err := withLockedInstallation(t.Context(), cfg, func(*lockedInstallation) error {
+	err := withLockedInstallation(t.Context(), cfg, func(installation.Transaction) error {
 		t.Error("preparation without cgo reached the callback")
 		return nil
 	})

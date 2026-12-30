@@ -118,15 +118,15 @@ func TestInstallationPublication(t *testing.T) {
 				return transport.RoundTrip(req)
 			})
 			continued := false
-			err := withInstallationPublication(t.Context(), cfg, policy, nil, wrapped, func(tx *lockedInstallation) error {
+			err := withInstallationPublication(t.Context(), cfg, policy, nil, wrapped, func(tx installation.Transaction) error {
 				continued = true
 				assertPublicationLocked(t, root)
 				assertPublicationLocked(t, cfg.Home)
 				assertPendingPublication(t, cfg, active, previous, pending)
 				want, err := installation.ReadRecord(installation.Layout(cfg))
 				mustWorkspace(t, err)
-				got, status, err := tx.validate(t.Context(), policy)
-				if err != nil || status != RecoveryRequired || got != want {
+				got, status, err := tx.Validate(t.Context(), policy, false)
+				if err != nil || status != installation.RecoveryRequired || got != want {
 					t.Fatalf("under-lock validation = %+v, %v, %v; want pending record", got, status, err)
 				}
 				return nil
@@ -235,7 +235,7 @@ func TestInstallationPublicationDownloadCollision(t *testing.T) {
 					foreign = info
 				}
 				return transport.RoundTrip(req)
-			}), func(*lockedInstallation) error { t.Fatal("failed rename entered continuation"); return nil })
+			}), func(installation.Transaction) error { t.Fatal("failed rename entered continuation"); return nil })
 			if update {
 				var pathErr *os.PathError
 				if !errors.As(err, &pathErr) || pathErr.Op != "require vacant installation entry" ||
@@ -280,22 +280,21 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 	before := testfixture.SnapshotTree(t, root)
 	target := filepath.Join(cfg.Home, "versions", pending)
 	var foreign os.FileInfo
-	var intent installation.Record
-	err := withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
-		record, _, err := tx.validate(t.Context(), policy)
-		if err != nil {
-			return err
-		}
-		intent = record.BeginUpdate(pending)
-		return tx.StageUpdate(t.Context(), installation.RemoteRelease(transport, acquisitionErrors()), func(intentSynced bool) {
+	layout := installation.Layout(cfg)
+	record, err := installation.ReadRecord(layout)
+	mustWorkspace(t, err)
+	intent := record.BeginUpdate(pending)
+	errs := acquisitionErrors()
+	err = installation.WithPublication(t.Context(), layout, policy, nil, installation.RemoteRelease(transport, errs),
+		errs, &ErrInvalidVersion, &ErrUpdateUnavailable, &ErrActiveChanged, func(intentSynced bool) {
 			if !intentSynced {
 				return
 			}
 			mustWorkspace(t, os.Mkdir(target, 0700))
+			var err error
 			foreign, err = os.Lstat(target)
 			mustWorkspace(t, err)
-		})
-	})
+		}, nil)
 	var linkErr *os.LinkError
 	if !errors.As(err, &linkErr) || linkErr.Op != "publish installation entry exclusively" ||
 		filepath.Dir(filepath.Dir(linkErr.Old)) != cfg.Home || !strings.HasPrefix(filepath.Base(filepath.Dir(linkErr.Old)), ".skeleupdate-") ||
@@ -337,7 +336,7 @@ func TestInstallationPublicationContinuationFailure(t *testing.T) {
 			root := filepath.Dir(cfg.Home)
 			failure := errors.New("synthetic continuation failure")
 			var snapshot map[string]string
-			err := withInstallationPublication(t.Context(), cfg, policy, nil, transport, func(*lockedInstallation) error {
+			err := withInstallationPublication(t.Context(), cfg, policy, nil, transport, func(installation.Transaction) error {
 				assertPublicationLocked(t, root)
 				assertPublicationLocked(t, cfg.Home)
 				assertPendingPublication(t, cfg, active, previous, pending)
@@ -347,7 +346,7 @@ func TestInstallationPublicationContinuationFailure(t *testing.T) {
 			if !errors.Is(err, failure) {
 				t.Fatalf("publication = %v; want continuation failure", err)
 			}
-			mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(*lockedInstallation) error {
+			mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(installation.Transaction) error {
 				if !reflect.DeepEqual(snapshot, testfixture.SnapshotTree(t, root)) {
 					t.Fatal("failed continuation changed the pending installation")
 				}
@@ -423,7 +422,7 @@ func TestInstallationPublicationRefusesWithoutMutation(t *testing.T) {
 			err := withInstallationPublication(t.Context(), cfg, policy, nil, testfixture.RoundTripFunc(func(*http.Request) (*http.Response, error) {
 				t.Fatal("refusal attempted a request")
 				return nil, nil
-			}), func(*lockedInstallation) error { t.Fatal("refusal entered continuation"); return nil })
+			}), func(installation.Transaction) error { t.Fatal("refusal entered continuation"); return nil })
 			if !errors.Is(err, tc.want) {
 				t.Errorf("publication = %v; want %v", err, tc.want)
 			}

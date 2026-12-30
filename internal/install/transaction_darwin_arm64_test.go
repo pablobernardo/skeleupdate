@@ -29,14 +29,8 @@ func TestInstallationTransactionDrainsBeforeUnlock(t *testing.T) {
 	stopped := errors.New("synthetic acquisition stopped")
 	go func() {
 		done <- WithTransaction(ctx, cfg, evidenceTestErrors, func(tx Transaction) error {
-			if err := tx.RequireAbsentHome(); err != nil {
-				return err
-			}
-			if err := tx.OpenEnrollment(); err != nil {
-				return err
-			}
 			go func() {
-				operation <- tx.StageEnrollment(ctx, policy, func(context.Context, PreparedPolicy, string) (download.Artifact, signedReleaseManifest, error) {
+				operation <- tx.Enroll(ctx, policy, func(context.Context, PreparedPolicy, string) (download.Artifact, signedReleaseManifest, error) {
 					close(entered)
 					select {
 					case <-release:
@@ -70,7 +64,7 @@ func TestInstallationTransactionDrainsBeforeUnlock(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if err := tx.WriteInitialIntent(); !errors.Is(err, os.ErrClosed) {
+	if err := tx.Enroll(ctx, policy, nil); !errors.Is(err, os.ErrClosed) {
 		t.Errorf("mutation during drain = %v; want os.ErrClosed", err)
 	}
 	contender := func(Transaction) error { return nil }

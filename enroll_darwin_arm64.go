@@ -20,12 +20,7 @@ func enrollLocal(ctx context.Context, cfg InstallConfig, tag, directory string) 
 	if _, err := policy.PreparationLimit(acquisitionErrors()); err != nil {
 		return err
 	}
-	return withLockedInstallation(ctx, cfg.InspectConfig, func(tx *lockedInstallation) error {
-		if err := tx.RequireAbsentHome(); err != nil {
-			return err
-		}
-		return tx.publishInitial(ctx, policy, installation.LocalRelease(directory, acquisitionErrors()), func(tx *lockedInstallation) error {
-			return tx.activate(ctx, policy, false)
-		})
+	return withLockedInstallation(ctx, cfg.InspectConfig, func(tx installation.Transaction) error {
+		return tx.Enroll(ctx, policy, installation.LocalRelease(directory, acquisitionErrors()))
 	})
 }

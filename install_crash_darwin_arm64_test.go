@@ -367,20 +367,24 @@ func TestInstallationCrashChild(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
 	})
-	mustWorkspace(t, withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, transport, func(tx *lockedInstallation) error {
+	mustWorkspace(t, withInstallationPublication(ctx, cfg.InspectConfig, policy, nil, transport, func(tx installation.Transaction) error {
 		if boundary == "published" {
 			return stop()
 		}
-		record, status, err := tx.validate(ctx, policy)
+		record, status, err := tx.Validate(ctx, policy, false)
 		mustWorkspace(t, err)
-		if status != RecoveryRequired {
+		if status != installation.RecoveryRequired {
 			t.Fatalf("after publication: got %v; want RecoveryRequired", status)
 		}
 		switch boundary {
 		case "initial_launcher":
 			mustWorkspace(t, tx.ActivateInitialLauncher(false))
 		case "update_switched", "update_confirmed":
-			mustWorkspace(t, tx.switchInstallationCurrent(record))
+			present, err := tx.SwitchCurrent(record)
+			mustWorkspace(t, err)
+			if !present {
+				t.Fatal("published update target is absent")
+			}
 			if boundary == "update_confirmed" {
 				mustWorkspace(t, tx.ConfirmIntent(record))
 			}

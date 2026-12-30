@@ -11,10 +11,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// StageVersion keeps release acquisition and the unpublished version out of
+// stageVersion keeps release acquisition and the unpublished version out of
 // versions/ until they are ready. For an update, sync the intent before publication.
 // The caller holds exclusion on Home and supplies the root error bindings.
-func StageVersion(ctx context.Context, home *os.File, device int32, policy PreparedPolicy, acquire AcquireRelease, errs download.Errors, intent func() error) (err error) {
+func stageVersion(ctx context.Context, home *os.File, device int32, policy PreparedPolicy, acquire AcquireRelease, errs download.Errors, intent func() error) (err error) {
 	versions, err := OpenWritableDirectory(filepath.Join(home.Name(), "versions"), device)
 	if err != nil {
 		return err
