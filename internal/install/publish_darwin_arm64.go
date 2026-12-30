@@ -28,7 +28,7 @@ func (tx *transactionState) stageVersion(ctx context.Context, home *os.File, pol
 		return err
 	}
 	defer func() { err = errors.Join(err, scratch.close()) }()
-	if _, err := PrepareVersion(ctx, scratch.dir.Name(), policy, acquire, tx.errs); err != nil {
+	if _, err := prepareVersion(ctx, scratch.dir.Name(), policy, acquire, tx.errs); err != nil {
 		return err
 	}
 	if err := syncPreparedVersion(scratch.dir, policy, tx.device); err != nil {

@@ -34,7 +34,7 @@ func TestInstallationPublicationRecordBound(t *testing.T) {
 	// on platform-specific maximum parent paths in this fixture.
 	cfg := Layout{Product: "demo", Executable: "demo", Launcher: filepath.Join(root, "demo"),
 		Home: "/" + strings.Repeat("a/", 4096) + "home"}
-	record := InitialPending(cfg, "v1.0.0").ConfirmIntent().BeginUpdate("v2.0.0").ConfirmIntent().BeginUpdate("v3.0.0")
+	record := InitialPending(cfg, "v1.0.0").confirmIntent().BeginUpdate("v2.0.0").confirmIntent().BeginUpdate("v3.0.0")
 	invalidConfig := errors.New("invalid configuration")
 	err = persistInstallationRecord(cfg, dir, record, &invalidConfig)
 	if !errors.Is(err, invalidConfig) || !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {

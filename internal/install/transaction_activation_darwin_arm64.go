@@ -98,16 +98,7 @@ func (t Transaction) Rollback(ctx context.Context, policy PreparedPolicy, from, 
 	return tx.confirmIntent(record)
 }
 
-// ActivateInitialLauncher creates or reconciles the configured launcher.
-func (t Transaction) ActivateInitialLauncher(recovering bool) error {
-	tx, err := t.enter()
-	if err != nil {
-		return err
-	}
-	defer tx.mu.Unlock()
-	return tx.activateInitialLauncher(recovering)
-}
-
+// activateInitialLauncher creates or reconciles the configured launcher.
 func (tx *transactionState) activateInitialLauncher(recovering bool) error {
 	if tx.phase != initialIntent || recovering != tx.recovering {
 		return ErrLayout
@@ -165,22 +156,13 @@ func (tx *transactionState) recoverRollback(record Record) error {
 	}
 }
 
-// BeginRollback syncs intent for the verified, explicitly approved pair.
-func (t Transaction) BeginRollback(record Record) (Record, error) {
-	tx, err := t.enter()
-	if err != nil {
-		return Record{}, err
-	}
-	defer tx.mu.Unlock()
-	return tx.beginRollback(record)
-}
-
+// beginRollback syncs intent for the verified, explicitly approved pair.
 func (tx *transactionState) beginRollback(record Record) (Record, error) {
 	if tx.record != record || tx.phase != rollbackAuthorized {
 		return Record{}, ErrLayout
 	}
 	tx.phase = unvalidated
-	intent := record.BeginRollback()
+	intent := record.beginRollback()
 	if err := writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, intent, tx.errs.InvalidConfig); err != nil {
 		return Record{}, err
 	}
@@ -188,17 +170,8 @@ func (tx *transactionState) beginRollback(record Record) (Record, error) {
 	return intent, nil
 }
 
-// SwitchCurrent switches to the verified target. A pending update can instead
+// switchCurrent switches to the verified target. A pending update can instead
 // be absent; only a transaction validated for recovery can then cancel it.
-func (t Transaction) SwitchCurrent(record Record) (present bool, err error) {
-	tx, err := t.enter()
-	if err != nil {
-		return false, err
-	}
-	defer tx.mu.Unlock()
-	return tx.switchCurrent(record)
-}
-
 func (tx *transactionState) switchCurrent(record Record) (present bool, err error) {
 	if tx.record != record || (tx.phase != updateIntent && tx.phase != rollbackIntent) {
 		return false, ErrLayout
@@ -267,16 +240,7 @@ func (tx *transactionState) cancelIntent(record Record) error {
 	return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record.CancelIntent(), tx.errs.InvalidConfig)
 }
 
-// ConfirmIntent syncs Home even when an interrupted call already switched it.
-func (t Transaction) ConfirmIntent(record Record) error {
-	tx, err := t.enter()
-	if err != nil {
-		return err
-	}
-	defer tx.mu.Unlock()
-	return tx.confirmIntent(record)
-}
-
+// confirmIntent syncs Home even when an interrupted call already switched it.
 func (tx *transactionState) confirmIntent(record Record) error {
 	if tx.record != record || tx.phase != confirmIntent {
 		return ErrLayout
@@ -285,5 +249,5 @@ func (tx *transactionState) confirmIntent(record Record) error {
 	if err := tx.home.Sync(); err != nil {
 		return err
 	}
-	return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record.ConfirmIntent(), tx.errs.InvalidConfig)
+	return writeInstallationRecord(tx.cfg, tx.cfg.Home, tx.device, record.confirmIntent(), tx.errs.InvalidConfig)
 }

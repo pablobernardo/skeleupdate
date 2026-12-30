@@ -40,9 +40,8 @@ func TestRollbackCrashRecovery(t *testing.T) {
 			mustWorkspace(t, err)
 			originalRecord, err := os.Lstat(recordPath)
 			mustWorkspace(t, err)
-			wantRecord, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
-			mustWorkspace(t, err)
-			wantRecord = wantRecord.BeginRollback()
+			wantData := boundRecordBytes(cfg.InspectConfig, rollbackSecond, rollbackFirst, "")
+			assertStoredRecordBytes(t, cfg.InspectConfig, wantData)
 
 			kill := startInstallationCrashChild(t, tc.boundary, crashChildFixture{Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey})
 			info, err := InspectInstallation(cfg.InspectConfig)
@@ -50,11 +49,11 @@ func TestRollbackCrashRecovery(t *testing.T) {
 			if err != nil || info != want {
 				t.Fatalf("InspectInstallation at interruption = %+v, %v; want %+v", info, err, want)
 			}
-			record, err := installation.ReadRecord(installation.Layout(cfg.InspectConfig))
-			if err != nil || record != wantRecord {
-				t.Fatalf("interrupted record = %+v, %v; want %+v", record, err, wantRecord)
+			_, record, err := installation.Classify(installation.Layout(cfg.InspectConfig))
+			if err != nil || record.Active() != rollbackSecond || record.Previous() != rollbackFirst ||
+				record.Pending() != "" || !record.RollbackPending() {
+				t.Fatalf("interrupted record = %+v, %v; want rollback intent for %q to %q", record, err, rollbackSecond, rollbackFirst)
 			}
-			wantData := boundRecordBytes(cfg.InspectConfig, rollbackSecond, rollbackFirst, "")
 			assertStoredRecordBytes(t, cfg.InspectConfig, strings.TrimSuffix(wantData, "}")+`,"rollback":true}`)
 			if got, err := os.Readlink(currentPath); err != nil || got != "versions/"+tc.current {
 				t.Fatalf("interrupted current = %q, %v; want versions/%s", got, err, tc.current)

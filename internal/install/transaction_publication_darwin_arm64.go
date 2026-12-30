@@ -72,7 +72,7 @@ func (t Transaction) publishRemote(ctx context.Context, policy PreparedPolicy, t
 		return err
 	}
 	defer tx.mu.Unlock()
-	acquire := RemoteRelease(transport, tx.errs)
+	acquire := remoteRelease(transport, tx.errs)
 	switch tx.phase {
 	case absent:
 		return tx.publishEnrollment(ctx, policy, acquire, false)

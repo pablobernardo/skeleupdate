@@ -45,8 +45,8 @@ func (r Record) Pending() string       { return r.wire.Pending }
 func (r Record) RollbackPending() bool { return r.wire.Rollback }
 func (r Record) UsesBoundFormat() bool { return r.wire.Schema == 2 }
 
-// ReadRecord reads and validates the canonical record without authorizing writes.
-func ReadRecord(cfg Layout) (Record, error) {
+// readRecord reads and validates the canonical record without authorizing writes.
+func readRecord(cfg Layout) (Record, error) {
 	var state installationRecord
 	dir := filepath.Join(cfg.Home, "state")
 	if _, err := Entry(dir, os.ModeDir); err != nil {
@@ -145,7 +145,7 @@ func (r Record) BeginUpdate(tag string) Record {
 	return r.checked()
 }
 
-func (r Record) BeginRollback() Record {
+func (r Record) beginRollback() Record {
 	if !r.confirmed() || r.Previous() == "" {
 		return Record{}
 	}
@@ -161,7 +161,7 @@ func (r Record) CancelIntent() Record {
 	return r
 }
 
-func (r Record) ConfirmIntent() Record {
+func (r Record) confirmIntent() Record {
 	if !r.hasIntent() {
 		return Record{}
 	}

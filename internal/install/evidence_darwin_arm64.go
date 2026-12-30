@@ -90,9 +90,9 @@ type signedReleaseManifest struct{ manifest, signature string }
 // workspace may be used for scratch files.
 type AcquireRelease func(ctx context.Context, policy PreparedPolicy, workspace string) (download.Artifact, signedReleaseManifest, error)
 
-// RemoteRelease acquires authenticated release materials from GitHub.
+// remoteRelease acquires authenticated release materials from GitHub.
 // errs must bind the root sentinel pointers.
-func RemoteRelease(transport http.RoundTripper, errs download.Errors) AcquireRelease {
+func remoteRelease(transport http.RoundTripper, errs download.Errors) AcquireRelease {
 	return func(ctx context.Context, p PreparedPolicy, workspace string) (download.Artifact, signedReleaseManifest, error) {
 		var proof signedReleaseManifest
 		trust := download.Trust{
@@ -106,12 +106,12 @@ func RemoteRelease(transport http.RoundTripper, errs download.Errors) AcquireRel
 	}
 }
 
-// PrepareVersion stages one unpublished version under an empty,
+// prepareVersion stages one unpublished version under an empty,
 // caller-owned private workspace. The caller supplies trusted, stable ancestors,
 // exclusion, and cleanup of the entire workspace on every outcome. No record,
 // launcher or published version is consulted or changed here.
 // errs must bind the root sentinel pointers.
-func PrepareVersion(ctx context.Context, workspace string, policy PreparedPolicy, acquire AcquireRelease, errs download.Errors) (_ string, err error) {
+func prepareVersion(ctx context.Context, workspace string, policy PreparedPolicy, acquire AcquireRelease, errs download.Errors) (_ string, err error) {
 	if err := CheckEvidenceSupport(ctx); err != nil {
 		return "", err
 	}
@@ -157,7 +157,7 @@ func PrepareVersion(ctx context.Context, workspace string, policy PreparedPolicy
 	}
 	// Verify the actual private tree that would be handed off, using the same
 	// read-only boundary later callers use before operating on a retained tree.
-	if err := ReauthorizeVersion(ctx, parent, policy, errs); err != nil {
+	if err := reauthorizeVersion(ctx, parent, policy, errs); err != nil {
 		return "", err
 	}
 	return path, nil
@@ -189,12 +189,12 @@ func storePreparedEvidence(ctx context.Context, parent *os.File, tag string, pro
 	return nil
 }
 
-// ReauthorizeVersion reads only parent/<policy.Tag>. The caller
+// reauthorizeVersion reads only parent/<policy.Tag>. The caller
 // supplies the already opened workspace or versions directory on the intended
 // managed volume, with trusted ancestors and exclusion held through subsequent
 // use. This verifies contents, not freshness or permission to publish/activate.
 // errs must bind the root sentinel pointers.
-func ReauthorizeVersion(ctx context.Context, parent *os.File, policy PreparedPolicy, errs download.Errors) (err error) {
+func reauthorizeVersion(ctx context.Context, parent *os.File, policy PreparedPolicy, errs download.Errors) (err error) {
 	if err := CheckEvidenceSupport(ctx); err != nil {
 		return err
 	}

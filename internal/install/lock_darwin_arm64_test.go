@@ -49,16 +49,16 @@ func TestInstallationTransactionRejectsUnboundConfirmation(t *testing.T) {
 		pending, _, err = tx.Validate(t.Context(), policy, false)
 		mustWorkspace(t, err)
 		before := testfixture.SnapshotTree(t, root)
-		if err := tx.ConfirmIntent(pending); !errors.Is(err, ErrLayout) {
+		if err := tx.confirmIntentForTest(pending); !errors.Is(err, ErrLayout) {
 			t.Errorf("confirm before launcher = %v; want ErrLayout", err)
 		}
 		if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 			t.Fatal("premature confirmation changed publication")
 		}
-		mustWorkspace(t, tx.ActivateInitialLauncher(false))
+		mustWorkspace(t, tx.activateInitialLauncherForTest(false))
 		before = testfixture.SnapshotTree(t, root)
 		other := InitialPending(cfg, "v4.0.0")
-		if err := tx.ConfirmIntent(other); !errors.Is(err, ErrLayout) {
+		if err := tx.confirmIntentForTest(other); !errors.Is(err, ErrLayout) {
 			t.Errorf("confirm different intent = %v; want ErrLayout", err)
 		}
 		if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
@@ -68,7 +68,7 @@ func TestInstallationTransactionRejectsUnboundConfirmation(t *testing.T) {
 		return nil
 	}))
 	before := testfixture.SnapshotTree(t, root)
-	if err := retained.ConfirmIntent(pending); !errors.Is(err, os.ErrClosed) {
+	if err := retained.confirmIntentForTest(pending); !errors.Is(err, os.ErrClosed) {
 		t.Errorf("confirm after unlock = %v; want os.ErrClosed", err)
 	}
 	if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
@@ -83,12 +83,15 @@ func TestInstallationTransactionRejectsWrongRollbackPairWithoutSentinel(t *testi
 	before := testfixture.SnapshotTree(t, root)
 
 	mustWorkspace(t, WithTransaction(t.Context(), cfg, evidenceTestErrors, func(tx Transaction) error {
-		record, err := tx.ValidateRollback(t.Context(), policy, "v1.0.0", "v2.0.0", nil)
+		state, err := tx.enter()
+		mustWorkspace(t, err)
+		defer state.mu.Unlock()
+		record, err := state.validateRollback(t.Context(), policy, "v1.0.0", "v2.0.0", nil)
 		if !errors.Is(err, ErrLayout) {
 			t.Errorf("mismatched pair = %v; want ErrLayout", err)
 		}
 		// A failed check must not grant authority over the actual recorded pair.
-		if _, err := tx.BeginRollback(record); !errors.Is(err, ErrLayout) {
+		if _, err := state.beginRollback(record); !errors.Is(err, ErrLayout) {
 			t.Errorf("begin after refusal = %v; want ErrLayout", err)
 		}
 		return nil
@@ -97,6 +100,26 @@ func TestInstallationTransactionRejectsWrongRollbackPairWithoutSentinel(t *testi
 	if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 		t.Fatal("mismatched rollback changed the installation")
 	}
+}
+
+// Exercise the phase checks through the same lifetime and exclusion gate as
+// the composite activation operation, without exposing individual steps.
+func (t Transaction) confirmIntentForTest(record Record) error {
+	tx, err := t.enter()
+	if err != nil {
+		return err
+	}
+	defer tx.mu.Unlock()
+	return tx.confirmIntent(record)
+}
+
+func (t Transaction) activateInitialLauncherForTest(recovering bool) error {
+	tx, err := t.enter()
+	if err != nil {
+		return err
+	}
+	defer tx.mu.Unlock()
+	return tx.activateInitialLauncher(recovering)
 }
 
 func TestInstallationTransactionRejectsOverlappingOperations(t *testing.T) {
@@ -165,12 +188,16 @@ func TestInstallationPublicationContention(t *testing.T) {
 
 func TestInstallationPublicationValidatesUnpublishedIntent(t *testing.T) {
 	cfg, current, transport := workspaceFixture(t)
-	pending := current.ForInstallationTag("v3.0.0")
+	const pendingTag = "v3.0.0"
+	pending := current.ForInstallationTag(pendingTag)
 	mustWorkspace(t, WithPublication(t.Context(), cfg, pending, nil, transport(pending), workspacePublicationErrors, nil, nil))
 	// Leave the synced intent but not the published version, as at interruption.
 	mustWorkspace(t, os.Rename(filepath.Join(cfg.Home, "versions", pending.Tag), filepath.Join(cfg.Home, ".leftover-staging")))
-	state, err := ReadRecord(cfg)
+	state, err := readRecord(cfg)
 	mustWorkspace(t, err)
+	if got := state.Pending(); got != pendingTag {
+		t.Fatalf("stored pending tag = %q; want %q", got, pendingTag)
+	}
 	root := filepath.Dir(cfg.Home)
 	before := testfixture.SnapshotTree(t, root)
 	policy := current.ForInstallationTag("v4.0.0")

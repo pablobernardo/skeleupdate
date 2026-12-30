@@ -31,7 +31,7 @@ func reauthorizeVersions(ctx context.Context, versions *os.File, policy Prepared
 				return vacancy
 			}
 		}
-		if err := ReauthorizeVersion(ctx, versions, tagPolicy, errs); err != nil {
+		if err := reauthorizeVersion(ctx, versions, tagPolicy, errs); err != nil {
 			return fmt.Errorf("skeleupdate: reauthorize version %q: %w", tag, err)
 		}
 	}

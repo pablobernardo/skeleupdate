@@ -53,11 +53,10 @@ func confirmedPublicationFixture(t *testing.T, cfg InspectConfig, release func(s
 	mustWorkspace(t, os.Mkdir(filepath.Join(cfg.Home, "state"), 0700))
 	for _, tag := range []string{fixturePrevious, fixtureActive} {
 		p, transport := release(tag)
-		work := t.TempDir()
-		mustWorkspace(t, os.Chmod(work, 0700))
-		stage, err := installation.PrepareVersion(t.Context(), work, p, installation.RemoteRelease(transport, acquisitionErrors()), acquisitionErrors())
-		mustWorkspace(t, err)
-		mustWorkspace(t, os.Rename(stage, filepath.Join(versions, tag)))
+		root := t.TempDir()
+		stage := InspectConfig{Product: cfg.Product, Executable: cfg.Executable, Home: filepath.Join(root, "home"), Launcher: filepath.Join(root, cfg.Executable)}
+		mustWorkspace(t, withInstallationPublication(t.Context(), stage, p, nil, transport, nil))
+		mustWorkspace(t, os.Rename(filepath.Join(stage.Home, "versions", tag), filepath.Join(versions, tag)))
 	}
 	data := boundRecordBytes(cfg, fixtureActive, fixturePrevious, "")
 	mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "state", "installation.json"), []byte(data), 0600))
@@ -102,7 +101,7 @@ func TestInstallationPublication(t *testing.T) {
 				assertPublicationLocked(t, root)
 				assertPublicationLocked(t, cfg.Home)
 				assertPendingPublication(t, cfg, active, previous, pending)
-				want, err := installation.ReadRecord(installation.Layout(cfg))
+				_, want, err := installation.Classify(installation.Layout(cfg))
 				mustWorkspace(t, err)
 				got, status, err := tx.Validate(t.Context(), policy, false)
 				if err != nil || status != installation.RecoveryRequired || got != want {
