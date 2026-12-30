@@ -19,6 +19,7 @@ import (
 
 	"aead.dev/minisign"
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 // Independent on-disk fixture names; changes to the engine must not change them.
@@ -39,10 +40,10 @@ func evidenceFixture(t *testing.T, executable []byte) (installation.PreparedPoli
 		Product: "demo", Executable: "demo", AssetName: name, Notices: []string{"LICENSE"},
 		Owner: "example", Repository: "tools", ReleaseProduct: "demo", PublicKey: public.String(),
 	}.ForInstallationTag(tag)
-	entries := skelefooEntries()[:2]
-	entries[0].header.Name, entries[0].body = "demo", string(executable)
-	entries[1].header.Name, entries[1].body = "LICENSE", "synthetic notice"
-	archive := preparedGzip(t, preparedTar(t, entries))
+	entries := testfixture.SkeleFooEntries()[:2]
+	entries[0].Header.Name, entries[0].Body = "demo", string(executable)
+	entries[1].Header.Name, entries[1].Body = "LICENSE", "synthetic notice"
+	archive := testfixture.PreparedGzip(t, testfixture.PreparedTar(t, entries))
 	// No trailing LF, so reserialization would change the signed bytes.
 	manifest := fmt.Sprintf("%x  %s", sha256.Sum256(archive), policy.ArtifactName)
 	reader := minisign.NewReader(strings.NewReader(manifest))
@@ -87,11 +88,11 @@ func TestPrepareInstallationEvidence(t *testing.T) {
 	if requests != "MSCA" || filepath.Dir(version) != workspace {
 		t.Fatalf("requests = %q, version = %q; want signed lookup and direct workspace child", requests, version)
 	}
-	assertPreparedNames(t, version, preparedEvidenceDir, "LICENSE", policy.Executable)
+	testfixture.AssertPreparedNames(t, version, preparedEvidenceDir, "LICENSE", policy.Executable)
 	proof := filepath.Join(version, preparedEvidenceDir)
 	assertPreparationMode(t, version, os.ModeDir|0700)
 	assertPreparationMode(t, proof, os.ModeDir|0700)
-	assertPreparedNames(t, proof, preparedManifest, preparedSignature, preparedArchive)
+	testfixture.AssertPreparedNames(t, proof, preparedManifest, preparedSignature, preparedArchive)
 	for name, want := range evidence {
 		path := filepath.Join(proof, name)
 		assertPreparationMode(t, path, 0600)

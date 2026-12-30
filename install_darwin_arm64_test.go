@@ -18,6 +18,7 @@ import (
 
 	"aead.dev/minisign"
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func TestPublicRollbackLifecycle(t *testing.T) {
@@ -173,6 +174,7 @@ func TestInstallRefusesSignedUnusableRelease(t *testing.T) {
 	}{
 		{"wrong asset with same digest", ErrChecksumNotFound, 3},
 		{"incompatible Mach-O", installation.ErrPreparedExecutable, 4},
+		{"oversized decompressed archive", ErrDownloadTooLarge, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, requests := installFixture(t, tc.name, tag)
@@ -343,10 +345,13 @@ func installReleaseFixture(t *testing.T, defect string, tags ...string) (Install
 		if defect == "incompatible Mach-O" {
 			executable = editPreparedTestWord(4, 0x01000007)(executable) // CPU_TYPE_X86_64
 		}
-		entries := skelefooEntries()[:2]
-		entries[0].header.Name, entries[0].body = cfg.Executable, string(executable)+tag
-		entries[1].header.Name, entries[1].body = "LICENSE", "synthetic notice for "+tag
-		archive := preparedGzip(t, preparedTar(t, entries))
+		entries := testfixture.SkeleFooEntries()[:2]
+		entries[0].Header.Name, entries[0].Body = cfg.Executable, string(executable)+tag
+		if defect == "oversized decompressed archive" {
+			entries[0].Body += strings.Repeat("a", 32<<20)
+		}
+		entries[1].Header.Name, entries[1].Body = "LICENSE", "synthetic notice for "+tag
+		archive := testfixture.PreparedGzip(t, testfixture.PreparedTar(t, entries))
 		signedName := asset
 		if defect == "wrong asset with same digest" {
 			signedName = "other_" + asset

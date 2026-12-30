@@ -19,6 +19,7 @@ import (
 	"time"
 
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 const (
@@ -228,7 +229,7 @@ func assertCrashStaging(t *testing.T, cfg InstallConfig, boundary string) {
 			if len(nested) != 1 {
 				t.Fatalf("expected one nested staging directory, got %v", nested)
 			}
-			assertPreparedNames(t, staging[0], filepath.Base(nested[0]), "state", "versions")
+			testfixture.AssertPreparedNames(t, staging[0], filepath.Base(nested[0]), "state", "versions")
 		} else {
 			dir, err := os.Open(staging[0])
 			mustWorkspace(t, err)

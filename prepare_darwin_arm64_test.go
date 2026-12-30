@@ -21,6 +21,7 @@ import (
 	"aead.dev/minisign"
 	payloadarchive "github.com/pablobernardo/skeleupdate/internal/archive"
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func TestPrepareInstallationVersion(t *testing.T) {
@@ -106,17 +107,17 @@ func TestPrepareInstallationVersion(t *testing.T) {
 				tc.editRelease(&policy)
 			}
 
-			entries := skelefooEntries()
+			entries := testfixture.SkeleFooEntries()
 			executable := syntheticPreparedExecutable()
 			if tc.editExecutable != nil {
 				executable = tc.editExecutable(executable)
 			}
-			entries[0].header.Name, entries[0].body = cfg.Executable, string(executable)
+			entries[0].Header.Name, entries[0].Body = cfg.Executable, string(executable)
 			policy.Notices = []string{"LICENSE", "LICENSE-TEMPLATES", "THIRD_PARTY_NOTICES"}
 			if tc.missingNotice {
 				entries = entries[:len(entries)-1]
 			}
-			archive := preparedGzip(t, preparedTar(t, entries))
+			archive := testfixture.PreparedGzip(t, testfixture.PreparedTar(t, entries))
 			manifest := fmt.Sprintf("%x  %s\n", sha256.Sum256(archive), policy.ArtifactName)
 			signed := manifest
 			if tc.badSignature {
@@ -187,16 +188,16 @@ func TestPrepareInstallationVersion(t *testing.T) {
 				}
 				assertPreparationMode(t, workspace, os.ModeDir|0700)
 				assertPreparationMode(t, payload, os.ModeDir|0700)
-				assertPreparedNames(t, payload, preparedEvidenceDir, "LICENSE", "LICENSE-TEMPLATES", "THIRD_PARTY_NOTICES", cfg.Executable)
+				testfixture.AssertPreparedNames(t, payload, preparedEvidenceDir, "LICENSE", "LICENSE-TEMPLATES", "THIRD_PARTY_NOTICES", cfg.Executable)
 				for i, entry := range entries {
-					path := filepath.Join(payload, entry.header.Name)
+					path := filepath.Join(payload, entry.Header.Name)
 					mode := os.FileMode(0600)
 					if i == 0 {
 						mode = 0700
 					}
 					assertPreparationMode(t, path, mode)
 					got, err := os.ReadFile(path)
-					if err != nil || string(got) != entry.body {
+					if err != nil || string(got) != entry.Body {
 						t.Fatalf("payload %q = %q, %v", path, got, err)
 					}
 				}

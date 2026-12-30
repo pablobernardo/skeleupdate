@@ -148,7 +148,7 @@ func PrepareVersion(ctx context.Context, workspace string, policy PreparedPolicy
 	if err := os.Mkdir(path, 0700); err != nil {
 		return "", err
 	}
-	snapshot, err := ExtractPreparedSnapshot(ctx, artifact, path, policy.Executable, policy.Notices, errs)
+	snapshot, err := extractPreparedSnapshot(ctx, artifact, path, policy.Executable, policy.Notices, errs)
 	if err != nil {
 		return "", err
 	}

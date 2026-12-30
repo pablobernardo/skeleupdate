@@ -25,11 +25,11 @@ func preparedPayloadNames(executable string, notices []string, errs download.Err
 	return expected, nil
 }
 
-// ExtractPreparedSnapshot returns exactly the verified snapshot parsed into the
+// extractPreparedSnapshot returns exactly the verified snapshot parsed into the
 // staged files, not a second read of the mutable download path. The artifact
 // must already have been authenticated, and errs must bind the root sentinel
 // pointers.
-func ExtractPreparedSnapshot(ctx context.Context, artifact download.Artifact, dir, executable string, notices []string, errs download.Errors) (_ []byte, err error) {
+func extractPreparedSnapshot(ctx context.Context, artifact download.Artifact, dir, executable string, notices []string, errs download.Errors) (_ []byte, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

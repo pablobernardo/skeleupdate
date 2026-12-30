@@ -19,6 +19,7 @@ import (
 
 	"aead.dev/minisign"
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func publicationFixture(t *testing.T) (InspectConfig, func(string) (installation.PreparedPolicy, http.RoundTripper)) {
@@ -33,10 +34,10 @@ func publicationFixture(t *testing.T) (InspectConfig, func(string) (installation
 			Product: "demo", Executable: "demo", AssetName: name, Notices: []string{"LICENSE"},
 			Owner: "example", Repository: "tools", ReleaseProduct: "demo", PublicKey: public.String(),
 		}.ForInstallationTag(tag)
-		entries := skelefooEntries()[:2]
-		entries[0].header.Name, entries[0].body = "demo", string(syntheticPreparedExecutable())+tag
-		entries[1].header.Name, entries[1].body = "LICENSE", "synthetic notice for "+tag
-		archive := preparedGzip(t, preparedTar(t, entries))
+		entries := testfixture.SkeleFooEntries()[:2]
+		entries[0].Header.Name, entries[0].Body = "demo", string(syntheticPreparedExecutable())+tag
+		entries[1].Header.Name, entries[1].Body = "LICENSE", "synthetic notice for "+tag
+		archive := testfixture.PreparedGzip(t, testfixture.PreparedTar(t, entries))
 		manifest := fmt.Sprintf("%x  %s", sha256.Sum256(archive), policy.ArtifactName)
 		reader := minisign.NewReader(strings.NewReader(manifest))
 		_, err := io.Copy(io.Discard, reader)
@@ -128,8 +129,8 @@ func TestInstallationPublication(t *testing.T) {
 			}
 			assertPendingPublication(t, cfg, want)
 			version := filepath.Join(cfg.Home, "versions", want.Pending)
-			assertPreparedNames(t, version, preparedEvidenceDir, "LICENSE", "demo")
-			assertPreparedNames(t, filepath.Join(version, preparedEvidenceDir), preparedManifest, preparedSignature, preparedArchive)
+			testfixture.AssertPreparedNames(t, version, preparedEvidenceDir, "LICENSE", "demo")
+			testfixture.AssertPreparedNames(t, filepath.Join(version, preparedEvidenceDir), preparedManifest, preparedSignature, preparedArchive)
 			got, err := os.ReadFile(filepath.Join(version, "demo"))
 			mustWorkspace(t, err)
 			if !bytes.Equal(got, append(syntheticPreparedExecutable(), want.Pending...)) {
@@ -142,15 +143,15 @@ func TestInstallationPublication(t *testing.T) {
 						t.Errorf("existing entry changed: %q", path)
 					}
 				}
-				assertPreparedNames(t, root, "demo", "home", "keep")
-				assertPreparedNames(t, cfg.Home, "current", "keep", "state", "versions")
-				assertPreparedNames(t, filepath.Join(cfg.Home, "versions"), "unregistered", "v1.0.0", "v2.0.0", "v3.0.0")
+				testfixture.AssertPreparedNames(t, root, "demo", "home", "keep")
+				testfixture.AssertPreparedNames(t, cfg.Home, "current", "keep", "state", "versions")
+				testfixture.AssertPreparedNames(t, filepath.Join(cfg.Home, "versions"), "unregistered", "v1.0.0", "v2.0.0", "v3.0.0")
 			} else {
-				assertPreparedNames(t, root, "home", "keep")
-				assertPreparedNames(t, cfg.Home, "current", "state", "versions")
-				assertPreparedNames(t, filepath.Join(cfg.Home, "versions"), "v3.0.0")
+				testfixture.AssertPreparedNames(t, root, "home", "keep")
+				testfixture.AssertPreparedNames(t, cfg.Home, "current", "state", "versions")
+				testfixture.AssertPreparedNames(t, filepath.Join(cfg.Home, "versions"), "v3.0.0")
 			}
-			assertPreparedNames(t, filepath.Join(cfg.Home, "state"), "installation.json")
+			testfixture.AssertPreparedNames(t, filepath.Join(cfg.Home, "state"), "installation.json")
 		})
 	}
 }
@@ -290,7 +291,7 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 	if foreign == nil || !os.SameFile(foreign, got) {
 		t.Fatal("foreign destination was replaced")
 	}
-	assertPreparedNames(t, target)
+	testfixture.AssertPreparedNames(t, target)
 	state, err := readInspectionRecord(cfg)
 	mustWorkspace(t, err)
 	if state != want {
