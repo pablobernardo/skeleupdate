@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func TestRollbackCrashRecovery(t *testing.T) {
@@ -29,7 +30,7 @@ func TestRollbackCrashRecovery(t *testing.T) {
 			mustWorkspace(t, os.WriteFile(filepath.Join(cfg.Home, "user-data"), []byte("synthetic user data"), 0600))
 			denyInstallNetwork(t)
 
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			currentPath := filepath.Join(cfg.Home, "current")
 			recordPath := filepath.Join(cfg.Home, "state", installationRecordName)
 			current, err := os.Lstat(currentPath)
@@ -60,7 +61,7 @@ func TestRollbackCrashRecovery(t *testing.T) {
 			assertActivationLinkIdentity(t, currentPath, current, tc.current == rollbackSecond)
 			pausedCurrent, err := os.Lstat(currentPath)
 			mustWorkspace(t, err)
-			paused := snapshotEvidenceFixture(t, root)
+			paused := testfixture.SnapshotTree(t, root)
 			before[recordPath], before[currentPath] = paused[recordPath], paused[currentPath]
 			if !reflect.DeepEqual(before, paused) {
 				t.Fatal("rollback changed an entry other than the record or current")
@@ -73,7 +74,7 @@ func TestRollbackCrashRecovery(t *testing.T) {
 				return Rollback(ctx, cfg, rollbackSecond, rollbackFirst)
 			})
 			kill()
-			if !reflect.DeepEqual(paused, snapshotEvidenceFixture(t, root)) {
+			if !reflect.DeepEqual(paused, testfixture.SnapshotTree(t, root)) {
 				t.Fatal("child termination changed the paused state")
 			}
 

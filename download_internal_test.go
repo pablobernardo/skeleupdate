@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 const (
@@ -25,10 +27,6 @@ const (
 	archiveBytes = "fixture bytes"
 	assetBase    = "https://api.github.com/repos/example/project/releases/"
 )
-
-type downloadTransport func(*http.Request) (*http.Response, error)
-
-func (f downloadTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 type fixtureBody struct {
 	io.Reader
@@ -160,7 +158,7 @@ func TestDownloadFixtures(t *testing.T) {
 				ctx, stop = context.WithDeadline(ctx, deadline)
 				defer stop()
 			}
-			got, err := download(ctx, f.cfg, downloadTransport(func(req *http.Request) (*http.Response, error) {
+			got, err := download(ctx, f.cfg, testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				d, ok := req.Context().Deadline()
 				if !ok || f.early && !deadline.Equal(d) || !f.early && (d.Before(start.Add(2*time.Minute)) || d.After(time.Now().Add(2*time.Minute))) {
 					t.Errorf("unexpected deadline: %v (present %v)", d, ok)
@@ -239,7 +237,7 @@ func TestDownloadErrorBinding(t *testing.T) {
 				dir: dir, metadataStatus: http.StatusOK, artifactCount: 1, checksumCount: 1,
 			}
 			tc.modify(&f)
-			got, err := download(t.Context(), f.cfg, downloadTransport(func(req *http.Request) (*http.Response, error) {
+			got, err := download(t.Context(), f.cfg, testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				*tc.sentinel = after
 				return f.respond(t, req), nil
 			}), dir)
@@ -383,7 +381,7 @@ func TestDownloadRejectsInvalidInput(t *testing.T) {
 				tc.modify(&cfg)
 			}
 			dir := t.TempDir()
-			got, err := download(ctx, cfg, downloadTransport(func(*http.Request) (*http.Response, error) {
+			got, err := download(ctx, cfg, testfixture.RoundTripFunc(func(*http.Request) (*http.Response, error) {
 				t.Fatal("invalid input made a request")
 				return nil, nil
 			}), dir)

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	acquisition "github.com/pablobernardo/skeleupdate/internal/download"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func TestAuthenticatedPlatformGuard(t *testing.T) {
@@ -75,7 +76,7 @@ func TestAuthenticatedDownload(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var requests string
-			transport := downloadTransport(func(req *http.Request) (*http.Response, error) {
+			transport := testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				base := "https://api.github.com/repos/" + cfg.Owner + "/" + cfg.Repository + "/releases/"
 				var body string
 				switch req.URL.String() {

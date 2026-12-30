@@ -15,6 +15,7 @@ import (
 
 	"aead.dev/minisign"
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 const rollbackFirst, rollbackSecond, rollbackThird = "v1.0.0", "2.0.0", "v3.0.0"
@@ -57,7 +58,7 @@ func TestRollbackExchange(t *testing.T) {
 		return assetName(tag, platform)
 	}
 	root := filepath.Dir(cfg.Home)
-	before := snapshotEvidenceFixture(t, root)
+	before := testfixture.SnapshotTree(t, root)
 	launcher, err := os.Lstat(cfg.Launcher)
 	mustWorkspace(t, err)
 	t.Run("exchange", func(t *testing.T) {
@@ -72,7 +73,7 @@ func TestRollbackExchange(t *testing.T) {
 	t.Run("reverse authorization", func(t *testing.T) {
 		mustWorkspace(t, Rollback(ctx, cfg, rollbackFirst, rollbackSecond))
 		assertRollbackConfirmed(t, cfg, before, rollbackSecond, rollbackFirst)
-		if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+		if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 			t.Fatal("reverse exchange did not restore the original state")
 		}
 	})
@@ -88,7 +89,7 @@ func TestRollbackConcurrentPair(t *testing.T) {
 	mustWorkspace(t, Install(t.Context(), cfg, rollbackSecond))
 	denyInstallNetwork(t)
 	root := filepath.Dir(cfg.Home)
-	before := snapshotEvidenceFixture(t, root)
+	before := testfixture.SnapshotTree(t, root)
 	launcher, err := os.Lstat(cfg.Launcher)
 	mustWorkspace(t, err)
 
@@ -126,7 +127,7 @@ func TestRollbackConcurrentPair(t *testing.T) {
 	}
 	assertPublicationLocked(t, root)
 	assertPublicationLocked(t, cfg.Home)
-	if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+	if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 		t.Fatal("rollback mutated the installation before verifying both proofs")
 	}
 	samePair := func() error { return Rollback(ctx, cfg, rollbackSecond, rollbackFirst) }
@@ -326,7 +327,7 @@ func stageRollbackIntent(t *testing.T, cfg InstallConfig, current string) {
 func assertRollbackRefused(t *testing.T, cfg InstallConfig, want error, run func() error) {
 	t.Helper()
 	root := filepath.Dir(cfg.Home)
-	before := snapshotEvidenceFixture(t, root)
+	before := testfixture.SnapshotTree(t, root)
 	entries := make(map[string]os.FileInfo)
 	for _, path := range []string{cfg.Launcher, filepath.Join(cfg.Home, "current"), filepath.Join(cfg.Home, "state", installationRecordName)} {
 		info, err := os.Lstat(path)
@@ -339,7 +340,7 @@ func assertRollbackRefused(t *testing.T, cfg InstallConfig, want error, run func
 	if err := run(); !errors.Is(err, want) {
 		t.Errorf("operation = %v; want %v", err, want)
 	}
-	if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+	if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 		t.Fatal("operation changed state that must be preserved")
 	}
 	for path, info := range entries {
@@ -359,7 +360,7 @@ func assertRollbackConfirmed(t *testing.T, cfg InstallConfig, before map[string]
 	if target := filepath.Join("versions", active); err != nil || got != target {
 		t.Fatalf("current = %q, %v; want %q", got, err, target)
 	}
-	after := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
+	after := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	for _, path := range []string{current, filepath.Join(cfg.Home, "state", installationRecordName)} {
 		after[path] = before[path]
 	}

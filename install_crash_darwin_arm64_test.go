@@ -69,7 +69,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 					mustWorkspace(t, os.WriteFile(filepath.Join(dir, "keep"), []byte(name), 0600))
 				}
 			}
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			launcher, err := os.Lstat(cfg.Launcher)
 			if err != nil && (!tc.initial || !errors.Is(err, os.ErrNotExist)) {
 				t.Fatal(err)
@@ -87,7 +87,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 			}
 			kill := startInstallationCrashChild(t, tc.boundary, crashChildFixture{Layout: cfg.InspectConfig, PublicKey: cfg.PublicKey, Releases: bodies, Authorized: tc.name == "authorized_intent"})
 
-			paused := snapshotEvidenceFixture(t, root)
+			paused := testfixture.SnapshotTree(t, root)
 			if earlyUpdate {
 				assertActivationLinkIdentity(t, recordPath, originalRecord, tc.pending == "")
 				assertActivationLinkIdentity(t, currentPath, originalCurrent, true)
@@ -152,7 +152,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				}
 			}
 			kill()
-			if !reflect.DeepEqual(paused, snapshotEvidenceFixture(t, root)) {
+			if !reflect.DeepEqual(paused, testfixture.SnapshotTree(t, root)) {
 				t.Fatal("competing calls or child termination changed the paused state")
 			}
 
@@ -168,15 +168,15 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				proof := filepath.Join(cfg.Home, "versions", crashTarget, preparedEvidenceDir, preparedArchive)
 				mustWorkspace(t, os.Rename(proof, filepath.Join(root, "saved-archive")))
 			}
-			before = snapshotEvidenceFixture(t, root)
+			before = testfixture.SnapshotTree(t, root)
 			for attempt := 1; attempt <= 2; attempt++ {
 				if err := Recover(t.Context(), cfg); !errors.Is(err, tc.wantErr) {
 					t.Fatalf("Recover #%d = %v; want %v", attempt, err, tc.wantErr)
 				}
 				if attempt == 1 && tc.wantErr == nil && tc.status == RecoveryRequired {
 					assertActivationConfirmed(t, cfg.InspectConfig, record, before, tc.boundary == "update_intent")
-					before = snapshotEvidenceFixture(t, root)
-				} else if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+					before = testfixture.SnapshotTree(t, root)
+				} else if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 					t.Fatalf("Recover #%d modified a confirmed, ambiguous or absent installation", attempt)
 				}
 			}
@@ -196,7 +196,7 @@ func TestInstallationCrashRecovery(t *testing.T) {
 				http.DefaultTransport = transport
 				mustWorkspace(t, Install(t.Context(), cfg, crashOldest))
 				assertInstalled(t, cfg, crashOldest, "")
-				after := snapshotEvidenceFixture(t, root)
+				after := testfixture.SnapshotTree(t, root)
 				for path, value := range before {
 					if after[path] != value {
 						t.Errorf("fresh Install adopted or changed %q", path)
@@ -356,7 +356,7 @@ func TestInstallationCrashChild(t *testing.T) {
 	}
 	policy := cfg.preparedPolicy().ForInstallationTag(crashTarget)
 	denyInstallNetwork(t)
-	transport := downloadTransport(func(req *http.Request) (*http.Response, error) {
+	transport := testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		endpoint, ok := strings.CutPrefix(req.URL.String(), "https://api.github.com/repos/example/tools/releases/")
 		body, exists := fixture.Releases[endpoint]
 		if !ok || !exists {

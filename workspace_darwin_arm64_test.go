@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func workspaceFixture(t *testing.T) (InspectConfig, installation.PreparedPolicy) {
@@ -31,7 +32,7 @@ func mustWorkspace(t *testing.T, err error) {
 
 func assertWorkspacePreserved(t *testing.T, cfg InspectConfig, before map[string]string, scratch ...string) {
 	t.Helper()
-	got := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
+	got := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	for _, dir := range scratch {
 		maps.DeleteFunc(got, func(path, _ string) bool { return path == dir || strings.HasPrefix(path, dir+"/") })
 	}
@@ -42,7 +43,7 @@ func assertWorkspacePreserved(t *testing.T, cfg InspectConfig, before map[string
 
 func TestPreparationWorkspace(t *testing.T) {
 	cfg, policy := workspaceFixture(t)
-	before := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
+	before := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	wantErr := errors.New("preparation failed")
 	var paths []string
 	for _, callbackErr := range []error{wantErr, nil} {
@@ -92,7 +93,7 @@ func TestPreparationRejectsUnsafeModes(t *testing.T) {
 			mustWorkspace(t, err)
 			mode := info.Mode().Perm() | 0020
 			mustWorkspace(t, os.Chmod(entry, mode))
-			before := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
+			before := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 			err = withTestScratch(t, cfg, policy, unexpectedWorkspace(t))
 			if !errors.Is(err, os.ErrPermission) {
 				t.Errorf("unsafe mode returned %v, want permission error", err)
@@ -116,7 +117,7 @@ func unexpectedWorkspace(t *testing.T) func(string) error {
 
 func TestPreparationRefusesInconsistentInstallation(t *testing.T) {
 	cfg, policy := workspaceFixture(t)
-	before := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
+	before := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	cfg.Executable = "other"
 	policy.Executable = cfg.Executable
 	if err := withTestScratch(t, cfg, policy, unexpectedWorkspace(t)); !errors.Is(err, installation.ErrLayout) {
@@ -128,7 +129,7 @@ func TestPreparationRefusesInconsistentInstallation(t *testing.T) {
 
 func TestPreparationDoesNotDeleteReplacement(t *testing.T) {
 	cfg, policy := workspaceFixture(t)
-	before := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
+	before := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	callbackErr := errors.New("callback error")
 	moved := filepath.Join(cfg.Home, "moved")
 	var original os.FileInfo

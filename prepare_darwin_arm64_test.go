@@ -8,7 +8,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -68,16 +67,16 @@ func TestPrepareInstallationVersion(t *testing.T) {
 		}, want: ErrDownloadTooLarge, requests: "MSC"},
 		{name: "stricter caller limit", editRelease: func(c *installation.PreparedPolicy) { c.MaxBytes = 1 }, want: ErrDownloadTooLarge, requests: "MSC"},
 		{name: "canceled during archive download", want: context.Canceled, requests: "MSCA"},
-		{name: "fat Mach-O", editExecutable: editPreparedTestWord(0, 0xbebafeca), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "x86-64 Mach-O", editExecutable: editPreparedTestWord(4, 0x01000007), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "arm64e Mach-O", editExecutable: editPreparedTestWord(8, 2), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "Mach-O dylib", editExecutable: editPreparedTestWord(12, 6), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "iOS ARM64", editExecutable: editPreparedTestWord(40, 2), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "missing macOS build command", editExecutable: editPreparedTestWord(32, 0x1b), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "fat Mach-O", editExecutable: testfixture.EditMachOWord(0, 0xbebafeca), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "x86-64 Mach-O", editExecutable: testfixture.EditMachOWord(4, 0x01000007), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "arm64e Mach-O", editExecutable: testfixture.EditMachOWord(8, 2), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "Mach-O dylib", editExecutable: testfixture.EditMachOWord(12, 6), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "iOS ARM64", editExecutable: testfixture.EditMachOWord(40, 2), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "missing macOS build command", editExecutable: testfixture.EditMachOWord(32, 0x1b), want: installation.ErrPreparedExecutable, requests: "MSCA"},
 		{name: "truncated Mach-O", editExecutable: func(p []byte) []byte { return p[:40] }, want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "oversized command count", editExecutable: editPreparedTestWord(16, 0xffffffff), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "oversized command", editExecutable: editPreparedTestWord(36, 0xfffffff8), want: installation.ErrPreparedExecutable, requests: "MSCA"},
-		{name: "oversized build tool count", editExecutable: editPreparedTestWord(52, 0xffffffff), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "oversized command count", editExecutable: testfixture.EditMachOWord(16, 0xffffffff), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "oversized command", editExecutable: testfixture.EditMachOWord(36, 0xfffffff8), want: installation.ErrPreparedExecutable, requests: "MSCA"},
+		{name: "oversized build tool count", editExecutable: testfixture.EditMachOWord(52, 0xffffffff), want: installation.ErrPreparedExecutable, requests: "MSCA"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, current := workspaceFixture(t)
@@ -90,7 +89,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 			if tc.unsafe {
 				mustWorkspace(t, os.Chmod(cfg.Home, 0720))
 			}
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			public, private, err := minisign.GenerateEdDSAKey(nil)
 			mustWorkspace(t, err)
 			policy := installation.PreparedPolicy{
@@ -108,7 +107,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 			}
 
 			entries := testfixture.SkeleFooEntries()
-			executable := syntheticPreparedExecutable()
+			executable := testfixture.SyntheticPreparedExecutable()
 			if tc.editExecutable != nil {
 				executable = tc.editExecutable(executable)
 			}
@@ -138,7 +137,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var requests, workspace string
-			transport := downloadTransport(func(req *http.Request) (*http.Response, error) {
+			transport := testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				var body io.Reader
 				switch req.URL.String() {
 				case base + "tags/" + tag:
@@ -161,7 +160,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 					if err != nil || len(files) != 1 || !strings.HasPrefix(files[0].Name(), "skeleupdate-") {
 						t.Fatalf("download not contained in its workspace: %v, %v", files, err)
 					}
-					assertPreparationMode(t, filepath.Join(workspace, files[0].Name()), 0600)
+					testfixture.AssertPreparationMode(t, filepath.Join(workspace, files[0].Name()), 0600)
 					body = bytes.NewReader(archive)
 				default:
 					t.Fatalf("unexpected request: %s", req.URL)
@@ -186,8 +185,8 @@ func TestPrepareInstallationVersion(t *testing.T) {
 				if workspace == "" || filepath.Dir(payload) != workspace {
 					t.Fatalf("payload %q not in a dedicated subdirectory of %q", payload, workspace)
 				}
-				assertPreparationMode(t, workspace, os.ModeDir|0700)
-				assertPreparationMode(t, payload, os.ModeDir|0700)
+				testfixture.AssertPreparationMode(t, workspace, os.ModeDir|0700)
+				testfixture.AssertPreparationMode(t, payload, os.ModeDir|0700)
 				testfixture.AssertPreparedNames(t, payload, preparedEvidenceDir, "LICENSE", "LICENSE-TEMPLATES", "THIRD_PARTY_NOTICES", cfg.Executable)
 				for i, entry := range entries {
 					path := filepath.Join(payload, entry.Header.Name)
@@ -195,7 +194,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 					if i == 0 {
 						mode = 0700
 					}
-					assertPreparationMode(t, path, mode)
+					testfixture.AssertPreparationMode(t, path, mode)
 					got, err := os.ReadFile(path)
 					if err != nil || string(got) != entry.Body {
 						t.Fatalf("payload %q = %q, %v", path, got, err)
@@ -215,7 +214,7 @@ func TestPrepareInstallationVersion(t *testing.T) {
 
 			assertWorkspacePreserved(t, cfg, before)
 			if tc.unsafe {
-				assertPreparationMode(t, cfg.Home, os.ModeDir|0720)
+				testfixture.AssertPreparationMode(t, cfg.Home, os.ModeDir|0720)
 			}
 		})
 	}
@@ -235,33 +234,4 @@ func withTestScratch(t *testing.T, cfg InspectConfig, current installation.Prepa
 		defer func() { err = errors.Join(err, scratch.Close()) }()
 		return use(scratch.Dir().Name())
 	})
-}
-
-func assertPreparationMode(t *testing.T, path string, want os.FileMode) {
-	t.Helper()
-	info, err := os.Lstat(path)
-	if err != nil || info.Mode() != want {
-		t.Fatalf("%q: info %v, err %v; want mode %v", path, info, err, want)
-	}
-}
-
-func syntheticPreparedExecutable() []byte {
-	// Thin LE 64-bit ARM64 MH_EXECUTE with LC_BUILD_VERSION for macOS and
-	// LC_UUID. There are no segments or instructions; this cannot run.
-	var data []byte
-	for _, word := range []uint32{
-		0xfeedfacf, 0x0100000c, 0, 2, 2, 48, 0, 0,
-		0x32, 24, 1, 0, 0, 0,
-		0x1b, 24, 1, 2, 3, 4,
-	} {
-		data = binary.LittleEndian.AppendUint32(data, word)
-	}
-	return data
-}
-
-func editPreparedTestWord(offset int, word uint32) func([]byte) []byte {
-	return func(p []byte) []byte {
-		binary.LittleEndian.PutUint32(p[offset:], word)
-		return p
-	}
 }

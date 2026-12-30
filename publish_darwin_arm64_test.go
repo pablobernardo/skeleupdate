@@ -35,7 +35,7 @@ func publicationFixture(t *testing.T) (InspectConfig, func(string) (installation
 			Owner: "example", Repository: "tools", ReleaseProduct: "demo", PublicKey: public.String(),
 		}.ForInstallationTag(tag)
 		entries := testfixture.SkeleFooEntries()[:2]
-		entries[0].Header.Name, entries[0].Body = "demo", string(syntheticPreparedExecutable())+tag
+		entries[0].Header.Name, entries[0].Body = "demo", string(testfixture.SyntheticPreparedExecutable())+tag
 		entries[1].Header.Name, entries[1].Body = "LICENSE", "synthetic notice for "+tag
 		archive := testfixture.PreparedGzip(t, testfixture.PreparedTar(t, entries))
 		manifest := fmt.Sprintf("%x  %s", sha256.Sum256(archive), policy.ArtifactName)
@@ -45,7 +45,7 @@ func publicationFixture(t *testing.T) (InspectConfig, func(string) (installation
 		signature := reader.SignWithComments(private, "skeleupdate-v1 github.com/example/tools demo "+tag, "synthetic fixture")
 		metadata := fmt.Appendf(nil, `{"id":1,"tag_name":%q,"draft":false,"prerelease":false,"assets":[{"id":1,"state":"uploaded","name":%q,"size":%d},{"id":2,"state":"uploaded","name":"SHA256SUMS","size":%d},{"id":3,"state":"uploaded","name":"SHA256SUMS.minisig","size":%d}]}`, tag, policy.ArtifactName, len(archive), len(manifest), len(signature))
 		responses := map[string][]byte{"tags/" + tag: metadata, "assets/1": archive, "assets/2": []byte(manifest), "assets/3": signature}
-		transport := downloadTransport(func(req *http.Request) (*http.Response, error) {
+		transport := testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 			const base = "https://api.github.com/repos/example/tools/releases/"
 			endpoint, ok := strings.CutPrefix(req.URL.String(), base)
 			body, exists := responses[endpoint]
@@ -97,11 +97,11 @@ func TestInstallationPublication(t *testing.T) {
 			if update {
 				want = confirmedPublicationFixture(t, cfg, release)
 			}
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			want.Pending = "v3.0.0"
 			policy, transport := release(want.Pending)
 			requests := 0
-			wrapped := downloadTransport(func(req *http.Request) (*http.Response, error) {
+			wrapped := testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				requests++
 				assertPublicationLocked(t, root)
 				if update {
@@ -133,11 +133,11 @@ func TestInstallationPublication(t *testing.T) {
 			testfixture.AssertPreparedNames(t, filepath.Join(version, preparedEvidenceDir), preparedManifest, preparedSignature, preparedArchive)
 			got, err := os.ReadFile(filepath.Join(version, "demo"))
 			mustWorkspace(t, err)
-			if !bytes.Equal(got, append(syntheticPreparedExecutable(), want.Pending...)) {
+			if !bytes.Equal(got, append(testfixture.SyntheticPreparedExecutable(), want.Pending...)) {
 				t.Fatal("published executable differs from the signed payload")
 			}
 			if update {
-				after := snapshotEvidenceFixture(t, root)
+				after := testfixture.SnapshotTree(t, root)
 				for path, value := range before {
 					if path != filepath.Join(cfg.Home, "state", "installation.json") && after[path] != value {
 						t.Errorf("existing entry changed: %q", path)
@@ -213,10 +213,10 @@ func TestInstallationPublicationDownloadCollision(t *testing.T) {
 				recordInfo, err = os.Lstat(recordPath)
 				mustWorkspace(t, err)
 			}
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			policy, transport := release("v3.0.0")
 			var foreign os.FileInfo
-			err := withInstallationPublication(t.Context(), cfg, policy, nil, downloadTransport(func(req *http.Request) (*http.Response, error) {
+			err := withInstallationPublication(t.Context(), cfg, policy, nil, testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				if strings.HasSuffix(req.URL.Path, "/assets/1") {
 					mustWorkspace(t, os.Mkdir(target, 0700))
 					info, err := os.Lstat(target)
@@ -244,7 +244,7 @@ func TestInstallationPublicationDownloadCollision(t *testing.T) {
 			if foreign == nil || !os.SameFile(foreign, got) {
 				t.Fatal("foreign destination was replaced")
 			}
-			after := snapshotEvidenceFixture(t, root)
+			after := testfixture.SnapshotTree(t, root)
 			delete(after, target)
 			if !reflect.DeepEqual(before, after) {
 				t.Fatal("download collision changed existing entries, including the installation record")
@@ -266,7 +266,7 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 	want.Pending = "v3.0.0"
 	policy, transport := release(want.Pending)
 	root := filepath.Dir(cfg.Home)
-	before := snapshotEvidenceFixture(t, root)
+	before := testfixture.SnapshotTree(t, root)
 	target := filepath.Join(cfg.Home, "versions", want.Pending)
 	var foreign os.FileInfo
 	err := withLockedInstallation(t.Context(), cfg, func(tx *lockedInstallation) error {
@@ -297,7 +297,7 @@ func TestInstallationPublicationPostIntentCollision(t *testing.T) {
 	if state != want {
 		t.Fatalf("record = %+v; want pending intent %+v", state, want)
 	}
-	after := snapshotEvidenceFixture(t, root)
+	after := testfixture.SnapshotTree(t, root)
 	delete(after, target)
 	delete(after, filepath.Join(cfg.Home, "state", installationRecordName))
 	delete(before, filepath.Join(cfg.Home, "state", installationRecordName))
@@ -323,14 +323,14 @@ func TestInstallationPublicationContinuationFailure(t *testing.T) {
 				assertPublicationLocked(t, root)
 				assertPublicationLocked(t, cfg.Home)
 				assertPendingPublication(t, cfg, want)
-				pending = snapshotEvidenceFixture(t, root)
+				pending = testfixture.SnapshotTree(t, root)
 				return failure
 			})
 			if !errors.Is(err, failure) {
 				t.Fatalf("publication = %v; want continuation failure", err)
 			}
 			mustWorkspace(t, withLockedInstallation(t.Context(), cfg, func(*lockedInstallation) error {
-				if !reflect.DeepEqual(pending, snapshotEvidenceFixture(t, root)) {
+				if !reflect.DeepEqual(pending, testfixture.SnapshotTree(t, root)) {
 					t.Fatal("failed continuation changed the pending installation")
 				}
 				return nil
@@ -401,15 +401,15 @@ func TestInstallationPublicationRefusesWithoutMutation(t *testing.T) {
 			}
 			policy, _ := release("v3.0.0")
 			tc.change(t, &cfg, &policy)
-			before := snapshotEvidenceFixture(t, root)
-			err := withInstallationPublication(t.Context(), cfg, policy, nil, downloadTransport(func(*http.Request) (*http.Response, error) {
+			before := testfixture.SnapshotTree(t, root)
+			err := withInstallationPublication(t.Context(), cfg, policy, nil, testfixture.RoundTripFunc(func(*http.Request) (*http.Response, error) {
 				t.Fatal("refusal attempted a request")
 				return nil, nil
 			}), func(*lockedInstallation) error { t.Fatal("refusal entered continuation"); return nil })
 			if !errors.Is(err, tc.want) {
 				t.Errorf("publication = %v; want %v", err, tc.want)
 			}
-			if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+			if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 				t.Fatal("refusal modified the installation or its surroundings")
 			}
 		})

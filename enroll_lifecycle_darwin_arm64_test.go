@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func TestEnrollLocalContention(t *testing.T) {
@@ -47,7 +49,7 @@ func TestEnrollLocalContention(t *testing.T) {
 			assertInitialEnrollmentPending(t, cfg.InspectConfig, first)
 			assertPublicationLocked(t, root)
 			assertPublicationLocked(t, cfg.Home)
-			paused := snapshotEvidenceFixture(t, root)
+			paused := testfixture.SnapshotTree(t, root)
 			if err := EnrollLocal(t.Context(), cfg, second, other); !errors.Is(err, syscall.EWOULDBLOCK) {
 				t.Errorf("overlapping EnrollLocal = %v; want EWOULDBLOCK", err)
 			}
@@ -56,7 +58,7 @@ func TestEnrollLocalContention(t *testing.T) {
 					t.Errorf("overlapping Install = %v; want EWOULDBLOCK", err)
 				}
 			}
-			if !reflect.DeepEqual(paused, snapshotEvidenceFixture(t, root)) || requests.Load() != tc.http {
+			if !reflect.DeepEqual(paused, testfixture.SnapshotTree(t, root)) || requests.Load() != tc.http {
 				t.Fatalf("contender changed the paused winner or made requests: total = %d, want %d", requests.Load(), tc.http)
 			}
 
@@ -71,12 +73,12 @@ func TestEnrollLocalContention(t *testing.T) {
 			mustWorkspace(t, winnerErr)
 			_, executable := assertPublicInstallation(t, cfg.InspectConfig, first, "")
 			assertFirstEnrollmentEvidence(t, cfg, first, bodies)
-			confirmed := snapshotEvidenceFixture(t, root)
+			confirmed := testfixture.SnapshotTree(t, root)
 			if err := EnrollLocal(t.Context(), cfg, second, other); !errors.Is(err, os.ErrExist) {
 				t.Errorf("retry after winner completed = %v; want os.ErrExist", err)
 			}
 			_, active := assertPublicInstallation(t, cfg.InspectConfig, first, "")
-			if !os.SameFile(executable, active) || !reflect.DeepEqual(confirmed, snapshotEvidenceFixture(t, root)) || requests.Load() != tc.http {
+			if !os.SameFile(executable, active) || !reflect.DeepEqual(confirmed, testfixture.SnapshotTree(t, root)) || requests.Load() != tc.http {
 				t.Fatalf("retry changed the confirmed winner or made requests: total = %d, want %d", requests.Load(), tc.http)
 			}
 		})
@@ -93,13 +95,13 @@ func TestEnrollLocalRefusesHistoricalInstallation(t *testing.T) {
 	mustWorkspace(t, os.MkdirAll(version, 0700))
 	mustWorkspace(t, os.Mkdir(state, 0700))
 	mustWorkspace(t, os.WriteFile(filepath.Join(state, installationRecordName), []byte(`{"schema":1,"product":"demo","active":"v1.0.0"}`), 0600))
-	mustWorkspace(t, os.WriteFile(filepath.Join(version, cfg.Executable), append(syntheticPreparedExecutable(), historical...), 0700))
+	mustWorkspace(t, os.WriteFile(filepath.Join(version, cfg.Executable), append(testfixture.SyntheticPreparedExecutable(), historical...), 0700))
 	mustWorkspace(t, os.Symlink(filepath.Join("versions", historical), filepath.Join(cfg.Home, "current")))
 	mustWorkspace(t, os.Symlink(filepath.Join(cfg.Home, "current", cfg.Executable), cfg.Launcher))
 	_, executable := assertPublicInstallation(t, cfg.InspectConfig, historical, "")
 
 	root := filepath.Dir(cfg.Home)
-	before := snapshotEvidenceFixture(t, root)
+	before := testfixture.SnapshotTree(t, root)
 	if err := EnrollLocal(t.Context(), cfg, target, origin); !errors.Is(err, os.ErrExist) {
 		t.Errorf("EnrollLocal on a historical layout = %v; want os.ErrExist", err)
 	}
@@ -107,7 +109,7 @@ func TestEnrollLocalRefusesHistoricalInstallation(t *testing.T) {
 		return Update(t.Context(), cfg, historical, target)
 	})
 	_, active := assertPublicInstallation(t, cfg.InspectConfig, historical, "")
-	if !os.SameFile(executable, active) || !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) || requests.Load() != 0 {
+	if !os.SameFile(executable, active) || !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) || requests.Load() != 0 {
 		t.Fatalf("enrollment changed the historical layout or made HTTP requests: requests = %d", requests.Load())
 	}
 }
@@ -119,7 +121,7 @@ func TestEnrollLocalCrashLifecycle(t *testing.T) {
 	const first, next = crashTarget, "v4.0.0"
 	cfg, bodies := installReleaseFixture(t, "", first, next)
 	origin := writeLocalRelease(t, cfg, first, bodies, 1)
-	original := snapshotEvidenceFixture(t, origin)
+	original := testfixture.SnapshotTree(t, origin)
 	requests := serveInstallReleases(t, bodies)
 	root := filepath.Dir(cfg.Home)
 	kill := startInstallationCrashChild(t, "enroll_published", crashChildFixture{
@@ -128,14 +130,14 @@ func TestEnrollLocalCrashLifecycle(t *testing.T) {
 	assertInitialEnrollmentPending(t, cfg.InspectConfig, first)
 	assertPublicationLocked(t, root)
 	assertPublicationLocked(t, cfg.Home)
-	paused := snapshotEvidenceFixture(t, root)
+	paused := testfixture.SnapshotTree(t, root)
 	kill() // Verify that the publisher's process actually died from SIGKILL.
 	if err := EnrollLocal(t.Context(), cfg, first, origin); !errors.Is(err, os.ErrExist) {
 		t.Errorf("EnrollLocal on pending publication = %v; want os.ErrExist", err)
 	}
 	assertInitialEnrollmentPending(t, cfg.InspectConfig, first)
-	if !reflect.DeepEqual(paused, snapshotEvidenceFixture(t, root)) ||
-		!reflect.DeepEqual(original, snapshotEvidenceFixture(t, origin)) || requests.Load() != 0 {
+	if !reflect.DeepEqual(paused, testfixture.SnapshotTree(t, root)) ||
+		!reflect.DeepEqual(original, testfixture.SnapshotTree(t, origin)) || requests.Load() != 0 {
 		t.Fatalf("interrupted or rejected enrollment changed paused state or made HTTP requests: requests = %d", requests.Load())
 	}
 	assertFirstEnrollmentEvidence(t, cfg, first, bodies)
@@ -144,21 +146,21 @@ func TestEnrollLocalCrashLifecycle(t *testing.T) {
 		t.Fatalf("fixture origin still accessible: %v", err)
 	}
 
-	pending := snapshotEvidenceFixture(t, root)
+	pending := testfixture.SnapshotTree(t, root)
 	untrusted := cfg
 	untrusted.Repository = "other"
 	if err := Recover(t.Context(), untrusted); !errors.Is(err, ErrAuthentication) {
 		t.Errorf("Recover with mismatched trust identity = %v; want ErrAuthentication", err)
 	}
-	if !reflect.DeepEqual(pending, snapshotEvidenceFixture(t, root)) || requests.Load() != 0 {
+	if !reflect.DeepEqual(pending, testfixture.SnapshotTree(t, root)) || requests.Load() != 0 {
 		t.Fatalf("unauthorized recovery changed pending state or made HTTP requests: requests = %d", requests.Load())
 	}
 	mustWorkspace(t, Recover(t.Context(), cfg))
 	_, originalExecutable := assertPublicInstallation(t, cfg.InspectConfig, first, "")
-	confirmed := snapshotEvidenceFixture(t, root)
+	confirmed := testfixture.SnapshotTree(t, root)
 	mustWorkspace(t, Recover(t.Context(), cfg))
 	assertPublicInstallation(t, cfg.InspectConfig, first, "")
-	if !reflect.DeepEqual(confirmed, snapshotEvidenceFixture(t, root)) || requests.Load() != 0 {
+	if !reflect.DeepEqual(confirmed, testfixture.SnapshotTree(t, root)) || requests.Load() != 0 {
 		t.Fatalf("repeat recovery changed the confirmed installation or recovery made HTTP requests: requests = %d", requests.Load())
 	}
 
@@ -167,14 +169,14 @@ func TestEnrollLocalCrashLifecycle(t *testing.T) {
 	if got := requests.Load(); got != 4 {
 		t.Fatalf("simulated update made %d HTTP requests; want 4", got)
 	}
-	updatedState := snapshotEvidenceFixture(t, root)
+	updatedState := testfixture.SnapshotTree(t, root)
 	mustWorkspace(t, Rollback(t.Context(), cfg, next, first))
 	_, rolledBack := assertPublicInstallation(t, cfg.InspectConfig, first, next)
 	mustWorkspace(t, Rollback(t.Context(), cfg, first, next))
 	_, reversed := assertPublicInstallation(t, cfg.InspectConfig, next, first)
 	assertFirstEnrollmentEvidence(t, cfg, first, bodies)
 	if !os.SameFile(originalExecutable, rolledBack) || !os.SameFile(updated, reversed) ||
-		!reflect.DeepEqual(updatedState, snapshotEvidenceFixture(t, root)) || requests.Load() != 4 {
+		!reflect.DeepEqual(updatedState, testfixture.SnapshotTree(t, root)) || requests.Load() != 4 {
 		t.Fatalf("rollback round trip replaced versions, changed their state or made HTTP requests: total = %d", requests.Load())
 	}
 }

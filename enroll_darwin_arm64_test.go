@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 func TestEnrollLocalOffline(t *testing.T) {
@@ -19,11 +20,11 @@ func TestEnrollLocalOffline(t *testing.T) {
 	cfg, bodies := installReleaseFixture(t, "", tag, older, newer)
 	directory := writeLocalRelease(t, cfg, tag, bodies, 1)
 	requests := serveInstallReleases(t, bodies)
-	original := snapshotEvidenceFixture(t, directory)
+	original := testfixture.SnapshotTree(t, directory)
 
 	mustWorkspace(t, EnrollLocal(t.Context(), cfg, tag, directory))
 	_, executable := assertPublicInstallation(t, cfg.InspectConfig, tag, "")
-	if !reflect.DeepEqual(original, snapshotEvidenceFixture(t, directory)) || requests.Load() != 0 {
+	if !reflect.DeepEqual(original, testfixture.SnapshotTree(t, directory)) || requests.Load() != 0 {
 		t.Fatal("enrollment changed the source materials or made HTTP requests")
 	}
 
@@ -37,12 +38,12 @@ func TestEnrollLocalOffline(t *testing.T) {
 				source = writeLocalRelease(t, cfg, tc.tag, bodies, tc.first)
 			}
 			root := filepath.Dir(cfg.Home)
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			if err := EnrollLocal(t.Context(), cfg, tc.tag, source); !errors.Is(err, os.ErrExist) {
 				t.Errorf("EnrollLocal on a managed installation = %v; want os.ErrExist", err)
 			}
 			_, active := assertPublicInstallation(t, cfg.InspectConfig, tag, "")
-			if !os.SameFile(executable, active) || !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) || requests.Load() != 0 {
+			if !os.SameFile(executable, active) || !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) || requests.Load() != 0 {
 				t.Fatalf("rejected enrollment changed the winner or made HTTP requests: requests = %d", requests.Load())
 			}
 		})
@@ -115,14 +116,14 @@ func TestEnrollLocalRejects(t *testing.T) {
 				mustWorkspace(t, os.WriteFile(cfg.Launcher, []byte("unmanaged"), 0700))
 			}
 			root := filepath.Dir(cfg.Home)
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			if err := EnrollLocal(ctx, cfg, requestedTag, directory); !errors.Is(err, tc.want) {
 				t.Errorf("EnrollLocal = %v; want %v", err, tc.want)
 			}
 			if got, err := InspectInstallation(cfg.InspectConfig); err != nil || got != (InstallationInfo{Status: status}) {
 				t.Errorf("InspectInstallation = %+v, %v; want %v and empty tags", got, err, status)
 			}
-			if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) || requests.Load() != 0 {
+			if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) || requests.Load() != 0 {
 				t.Fatalf("rejected enrollment changed state or made HTTP requests: requests = %d", requests.Load())
 			}
 		})

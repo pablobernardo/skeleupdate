@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	installation "github.com/pablobernardo/skeleupdate/internal/install"
+	"github.com/pablobernardo/skeleupdate/internal/testfixture"
 )
 
 const activationTag = "v3.0.0"
@@ -37,7 +38,7 @@ func TestInstallationActivateContinuation(t *testing.T) {
 				assertPublicationLocked(t, root)
 				assertPublicationLocked(t, cfg.Home)
 				assertPendingPublication(t, cfg, want)
-				pending = snapshotEvidenceFixture(t, root)
+				pending = testfixture.SnapshotTree(t, root)
 				current, err = os.Lstat(filepath.Join(cfg.Home, "current"))
 				mustWorkspace(t, err)
 				if name == "update" {
@@ -58,7 +59,7 @@ func TestInstallationActivateContinuation(t *testing.T) {
 func TestInstallationActivationReconciliation(t *testing.T) {
 	// Detect a network fallback without allowing a live request.
 	defaultTransport := http.DefaultTransport
-	http.DefaultTransport = downloadTransport(func(req *http.Request) (*http.Response, error) {
+	http.DefaultTransport = testfixture.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		t.Errorf("unexpected activation HTTP request: %s", req.URL)
 		return nil, errors.New("test disallows activation network access")
 	})
@@ -122,7 +123,7 @@ func TestInstallationActivationReconciliation(t *testing.T) {
 			case "extra evidence":
 				mustWorkspace(t, os.Mkdir(filepath.Join(versions, want.Previous, preparedEvidenceDir, "foreign"), 0700))
 			}
-			before := snapshotEvidenceFixture(t, root)
+			before := testfixture.SnapshotTree(t, root)
 			currentInfo, err := os.Lstat(current)
 			mustWorkspace(t, err)
 			launcher, err := os.Lstat(cfg.Launcher)
@@ -138,16 +139,16 @@ func TestInstallationActivationReconciliation(t *testing.T) {
 				t.Fatalf("activation = %v; want %v", err, tc.want)
 			}
 			if tc.want != nil || tc.boundary == "confirmed" {
-				if !reflect.DeepEqual(before, snapshotEvidenceFixture(t, root)) {
+				if !reflect.DeepEqual(before, testfixture.SnapshotTree(t, root)) {
 					t.Fatal("activation changed a refused or confirmed layout")
 				}
 				assertActivationLinkIdentity(t, current, currentInfo, true)
 			} else {
 				assertActivationConfirmed(t, cfg, want, before, tc.boundary == "absent")
 				assertActivationLinkIdentity(t, current, currentInfo, tc.initial || tc.boundary != "")
-				confirmed := snapshotEvidenceFixture(t, root)
+				confirmed := testfixture.SnapshotTree(t, root)
 				mustWorkspace(t, activate())
-				if !reflect.DeepEqual(confirmed, snapshotEvidenceFixture(t, root)) {
+				if !reflect.DeepEqual(confirmed, testfixture.SnapshotTree(t, root)) {
 					t.Fatal("repeated activation changed a confirmed layout")
 				}
 			}
@@ -180,7 +181,7 @@ func assertActivationConfirmed(t *testing.T, cfg InspectConfig, pending installa
 	data, err := json.Marshal(want)
 	mustWorkspace(t, err)
 	before[filepath.Join(cfg.Home, "state", installationRecordName)] = "-rw-------:" + string(data)
-	after := snapshotEvidenceFixture(t, filepath.Dir(cfg.Home))
+	after := testfixture.SnapshotTree(t, filepath.Dir(cfg.Home))
 	current := filepath.Join(cfg.Home, "current")
 	for path, target := range map[string]string{current: "versions/" + want.Active, cfg.Launcher: filepath.Join(current, cfg.Executable)} {
 		got, err := os.Readlink(path)
